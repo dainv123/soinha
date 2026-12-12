@@ -1,0 +1,7 @@
+name = "soinha"
+compatibility_date = "2025-12-01"
+
+# Static Vite SPA — Cloudflare Workers Builds runs `npm run build` then deploys `./dist`.
+[assets]
+directory = "./dist"
+not_found_handling = "single-page-application"
