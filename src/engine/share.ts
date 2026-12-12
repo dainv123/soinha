@@ -1,6 +1,13 @@
 import type { City, HouseType, ItemId, Severity } from "../data/catalog";
 import { isSupportedCity, type AccessKind } from "../data/locations";
-import { isCompleter, type Answers } from "./formRules";
+import {
+  applyNaForHidden,
+  isCompleter,
+  parseFloor,
+  parseWc,
+  parseYear,
+  type Answers,
+} from "./formRules";
 
 export type SharePayload = {
   v: 3;
@@ -40,9 +47,10 @@ function fromBase64Url(q: string): string {
 export function answersToPayload(answers: Answers): SharePayload | null {
   if (!isCompleter(answers) || !answers.houseType || !answers.city) return null;
   const areaM2 = Number(answers.areaM2.replace(",", "."));
-  const wcCount = Number(answers.wcCount || "1");
-  const floorCount = Number(answers.floorCount || "1");
-  const yearRaw = answers.yearBuilt.trim();
+  const wcCount = parseWc(answers.wcCount) ?? 1;
+  const floorCount = parseFloor(answers.floorCount) ?? 1;
+  const parsedYear = parseYear(answers.yearBuilt);
+  const yearBuilt = typeof parsedYear === "number" ? parsedYear : null;
   return {
     v: 3,
     houseType: answers.houseType,
@@ -53,7 +61,7 @@ export function answersToPayload(answers: Answers): SharePayload | null {
     note: answers.note.slice(0, 80),
     wcCount,
     floorCount,
-    yearBuilt: yearRaw === "" ? null : Number(yearRaw),
+    yearBuilt,
     alleyUnder3m: answers.houseType === "apartment" ? false : answers.access === "alley",
     severityByItemId: { ...answers.severityByItemId },
     purpose: answers.purpose,
@@ -92,7 +100,7 @@ export function decodeShare(q: string): Answers | null {
         : raw.alleyUnder3m
           ? "alley"
           : "unknown";
-    return {
+    return applyNaForHidden({
       houseType: raw.houseType,
       city: raw.city,
       districtId: raw.districtId || "",
@@ -108,7 +116,7 @@ export function decodeShare(q: string): Answers | null {
       budgetBand: raw.budgetBand || "",
       timeline: raw.timeline || "",
       dealStage: raw.dealStage || "",
-    };
+    });
   } catch {
     return null;
   }

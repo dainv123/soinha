@@ -38,6 +38,9 @@ jobs:
       - name: Typecheck
         run: npm run lint
 
+      - name: Run calculation tests
+        run: npm test
+
       - name: Build Vite bundle
         run: npm run build
 

@@ -110,6 +110,7 @@ export function estimate(answers: Answers): EstimateResult {
   let structural = false;
 
   for (const item of ITEMS) {
+    if (answers.houseType === "apartment" && item.hideIfApartment) continue;
     const sev = answers.severityByItemId[item.id];
     if (sev === "na" || sev === undefined) continue;
     if (sev === "none" || sev === "light" || sev === "heavy" || sev === "skip") answered += 1;

@@ -4,10 +4,10 @@ import { DrawerModal } from "./DrawerModal";
 import { formatTrieu, type EstimateResult } from "../engine/estimate";
 import {
   compareQuote,
-  digitsOnly,
   formatDong,
   formatInputDisplay,
   parseQuoteToVnd,
+  sanitizeQuoteInput,
   type QuoteBand,
   type QuoteUnit,
 } from "../engine/quoteCompare";
@@ -59,7 +59,7 @@ export function QuoteCompareModal({
   const [lineQuotes, setLineQuotes] = useState<LineQuote[]>([]);
 
   const topLines = [...result.lines].sort((a, b) => b.p75 - a.p75).slice(0, 4);
-  const displayValue = formatInputDisplay(rawDigits);
+  const displayValue = formatInputDisplay(rawDigits, unit);
   const previewVnd = parseQuoteToVnd(rawDigits, unit);
 
   const comparison = submitted
@@ -73,7 +73,7 @@ export function QuoteCompareModal({
     : null;
 
   function onRawChange(val: string) {
-    setRawDigits(digitsOnly(val));
+    setRawDigits(sanitizeQuoteInput(val, unit));
     setSubmitted(false);
     setCopied(false);
   }
@@ -106,16 +106,13 @@ export function QuoteCompareModal({
   async function copySummary() {
     if (!comparison || comparison.error) return;
     const extra =
-      lineQuotes.some((l) => digitsOnly(l.amount))
+      lineQuotes.some((l) => parseQuoteToVnd(l.amount, unit) !== null)
         ? "\nChi tiết nhập thêm:\n" +
           lineQuotes
-            .filter((l) => digitsOnly(l.amount))
-            .map((l) => {
+            .map((l) => ({ line: l, v: parseQuoteToVnd(l.amount, unit) }))
+            .filter((x): x is { line: LineQuote; v: number } => x.v !== null)
+            .map(({ line: l, v }) => {
               const label = topLines.find((t) => t.id === l.id)?.label ?? l.id;
-              const v =
-                unit === "trieu"
-                  ? Number(digitsOnly(l.amount)) * 1_000_000
-                  : Number(digitsOnly(l.amount));
               return `- ${label}: ${formatDong(v)} đ`;
             })
             .join("\n")
@@ -159,6 +156,7 @@ export function QuoteCompareModal({
                   aria-pressed={unit === u}
                   onClick={() => {
                     setUnit(u);
+                    setRawDigits((prev) => sanitizeQuoteInput(prev, u));
                     setSubmitted(false);
                   }}
                   className={`px-3 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
@@ -175,10 +173,10 @@ export function QuoteCompareModal({
 
           <input
             id="quote"
-            inputMode="numeric"
+            inputMode={unit === "trieu" ? "decimal" : "numeric"}
             value={displayValue}
             onChange={(e) => onRawChange(e.target.value)}
-            placeholder={unit === "trieu" ? "Ví dụ: 120" : "Ví dụ: 120.000.000"}
+            placeholder={unit === "trieu" ? "Ví dụ: 120 hoặc 6,5" : "Ví dụ: 120.000.000"}
             aria-describedby="quote-hint"
             className="w-full h-11 px-3.5 rounded-lg border border-[#CBD2D9] focus:border-[#0E4D45] bg-white text-base font-mono tabular-nums text-[#11181C] placeholder:font-sans placeholder:text-[#9AA5B1]"
           />
@@ -186,7 +184,7 @@ export function QuoteCompareModal({
             {previewVnd && Number.isFinite(previewVnd) && previewVnd > 0
               ? `Đang hiểu là ${formatDong(previewVnd)} đồng`
               : unit === "trieu"
-                ? "Nhập số triệu nguyên (ví dụ 120 = 120.000.000 đồng)."
+                ? "Nhập số triệu (ví dụ 120 hoặc 6,5 triệu)."
                 : "Nhập số đồng; có thể gõ có hoặc không dấu chấm ngăn cách."}
           </p>
         </div>
@@ -206,7 +204,7 @@ export function QuoteCompareModal({
 
         <button
           type="button"
-          disabled={!rawDigits || Number(rawDigits) <= 0}
+          disabled={!previewVnd || previewVnd <= 0}
           onClick={onCompare}
           className="w-full min-h-[44px] px-4 rounded-lg bg-[#0E4D45] hover:bg-[#0A3A34] disabled:bg-[#9FB7B3] disabled:cursor-not-allowed text-white text-sm font-medium transition-colors cursor-pointer"
         >
@@ -348,10 +346,10 @@ export function QuoteCompareModal({
                       </label>
                       <input
                         id={`lq-${line.id}`}
-                        inputMode="numeric"
-                        value={row ? formatInputDisplay(row.amount) : ""}
+                        inputMode={unit === "trieu" ? "decimal" : "numeric"}
+                        value={row ? formatInputDisplay(row.amount, unit) : ""}
                         onChange={(e) => {
-                          const amount = digitsOnly(e.target.value);
+                          const amount = sanitizeQuoteInput(e.target.value, unit);
                           setLineQuotes((prev) => {
                             const base =
                               prev.length > 0

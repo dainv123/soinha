@@ -36,14 +36,37 @@ export function digitsOnly(raw: string): string {
   return String(raw).replace(/[^\d]/g, "");
 }
 
+export function sanitizeQuoteInput(raw: string, unit: QuoteUnit): string {
+  if (unit === "dong") return digitsOnly(raw);
+  const cleaned = String(raw).replace(/[^\d.,]/g, "");
+  // Keep at most one decimal separator (comma or dot) when typing triệu
+  const match = cleaned.match(/^(\d+)([.,](\d{0,2})?)?/);
+  return match ? match[0] : "";
+}
+
 export function parseQuoteToVnd(raw: string, unit: QuoteUnit): number | null {
-  const digits = digitsOnly(raw);
+  const trimmed = String(raw).trim();
+  if (!trimmed) return null;
+
+  if (unit === "trieu") {
+    // Support both integer ("120"), Vietnamese decimal ("6,5" / "6.5"), and thousand-grouped ("1.200")
+    const decimalMatch = trimmed.match(/^(\d+)[.,](\d{1,2})$/);
+    if (decimalMatch) {
+      const n = Number(`${decimalMatch[1]}.${decimalMatch[2]}`);
+      if (!Number.isFinite(n) || n <= 0) return null;
+      return Math.round(n * 1_000_000);
+    }
+    const digits = digitsOnly(trimmed);
+    if (!digits) return null;
+    const n = Number(digits);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    return Math.round(n * 1_000_000);
+  }
+
+  const digits = digitsOnly(trimmed);
   if (!digits) return null;
   const n = Number(digits);
   if (!Number.isFinite(n) || n <= 0) return null;
-  if (unit === "trieu") {
-    return Math.round(n * 1_000_000);
-  }
   return Math.round(n);
 }
 
@@ -51,10 +74,15 @@ export function formatDong(vnd: number): string {
   return new Intl.NumberFormat("vi-VN").format(Math.round(vnd));
 }
 
-export function formatInputDisplay(rawDigits: string): string {
-  if (!rawDigits) return "";
-  const n = Number(rawDigits);
-  if (!Number.isFinite(n)) return rawDigits;
+export function formatInputDisplay(rawInput: string, unit: QuoteUnit = "dong"): string {
+  if (!rawInput) return "";
+  if (unit === "trieu" && /[.,]/.test(rawInput)) {
+    return rawInput;
+  }
+  const digits = digitsOnly(rawInput);
+  if (!digits) return "";
+  const n = Number(digits);
+  if (!Number.isFinite(n)) return rawInput;
   return new Intl.NumberFormat("vi-VN").format(n);
 }
 

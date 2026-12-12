@@ -10,7 +10,6 @@ import { GUIDE_INTRO, SEVERITY_GUIDE } from "../data/severityGuide";
 import { ItemIcon } from "../components/ItemIcon";
 import { answeredPct, groupsFor, type Answers } from "../engine/formRules";
 import { estimate, formatTrieu } from "../engine/estimate";
-import { urgencyScore } from "../engine/situation";
 import { cityLabel, districtLabel } from "../data/locations";
 import { track } from "../analytics/track";
 
@@ -157,9 +156,7 @@ export function InspectPage({
     setOpenGuideId((prev) => (prev === id ? null : id));
   }
 
-  const sortedItems = [...current.items].sort(
-    (a, b) => urgencyScore(b.id, answers) - urgencyScore(a.id, answers),
-  );
+  const items = current.items;
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 pb-28 lg:pb-14">
@@ -365,7 +362,7 @@ export function InspectPage({
 
             {/* Items List */}
             <div className="divide-y divide-[#E2E6EA]">
-              {sortedItems.map((item) => {
+              {items.map((item) => {
                 const sev = answers.severityByItemId[item.id];
                 const guide = SEVERITY_GUIDE[item.id];
                 const open = openGuideId === item.id;
@@ -453,7 +450,6 @@ export function InspectPage({
                             type="button"
                             aria-pressed={active}
                             aria-label={`${opt.label}: ${opt.hint}`}
-                            title={opt.hint}
                             onClick={() => setSev(item.id, opt.id)}
                             className={`min-h-[48px] px-3 py-2 rounded-lg border text-left sm:text-center transition-colors cursor-pointer active:scale-[0.98] flex flex-col justify-center ${
                               active
