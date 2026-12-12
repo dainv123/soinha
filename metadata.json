@@ -1,0 +1,6 @@
+{
+  "name": "Ước tính sửa nhà",
+  "description": "Công cụ kiểm tra nhanh hiện trạng và ước tính khoảng chi phí sửa chữa nhà cũ tại Hà Nội và TP.HCM trước khi đặt cọc.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
