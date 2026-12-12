@@ -1,6 +1,20 @@
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
+import {
+  buildConsultCacheKey,
+  getCachedConsult,
+  setCachedConsult,
+} from "./aiGuard";
 
 export const DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen";
+
+const ALLOWED_IMAGE_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const MAX_PHOTOS = 2;
+const MAX_PHOTO_BASE64_CHARS = 500_000; // ~375 KB binary per compressed photo
+
+export type ConsultPhoto = {
+  mimeType: "image/jpeg" | "image/png" | "image/webp";
+  data: string;
+};
 
 export type ConsultChecklistItem = {
   label: string;
@@ -30,10 +44,12 @@ export type ConsultRequestBody = {
   selectedItems: ConsultChecklistItem[];
   skippedItems?: string[];
   userQuestion?: string;
+  photos?: ConsultPhoto[];
 };
 
 export type ConsultResponsePayload = {
   summary: string;
+  photoObservation?: string;
   riskAlerts: string[];
   contractorQuestions: string[];
   savingTips: string[];
@@ -90,6 +106,27 @@ export function validateConsultRequest(
         .slice(0, 15)
     : [];
 
+  const photos: ConsultPhoto[] = [];
+  if (Array.isArray(raw.photos)) {
+    for (const p of raw.photos.slice(0, MAX_PHOTOS)) {
+      if (!p || typeof p !== "object") continue;
+      const mime = typeof p.mimeType === "string" ? p.mimeType.toLowerCase().trim() : "";
+      const data = typeof p.data === "string" ? p.data.trim() : "";
+      if (!ALLOWED_IMAGE_MIMES.has(mime)) continue;
+      if (!data || data.length > MAX_PHOTO_BASE64_CHARS) {
+        return {
+          ok: false,
+          error: "Ảnh đính kèm quá lớn (tối đa khoảng 350 KB sau nén). Hãy chọn ảnh nhỏ hơn.",
+        };
+      }
+      if (!/^[A-Za-z0-9+/=]+$/.test(data)) continue;
+      photos.push({
+        mimeType: mime as ConsultPhoto["mimeType"],
+        data,
+      });
+    }
+  }
+
   return {
     ok: true,
     data: {
@@ -113,6 +150,7 @@ export function validateConsultRequest(
       selectedItems,
       skippedItems,
       userQuestion: sanitizeText(raw.userQuestion, 300),
+      photos,
     },
   };
 }
@@ -161,6 +199,11 @@ function buildConsultPrompt(body: ConsultRequestBody): string {
     .filter(Boolean)
     .join("\n");
 
+  const photoPrompt =
+    body.photos && body.photos.length > 0
+      ? `\nNgười mua có gửi kèm ${body.photos.length} ảnh chụp hiện trạng thực tế. Hãy quan sát kỹ dấu hiệu trong ảnh (vết nứt, loang thấm, bong sơn, tủ điện, sàn/WC...) và điền mục photoObservation: nêu rõ nhìn thấy dấu hiệu gì, có xu hướng mức Nhẹ hay Nặng và cần kiểm tra trực tiếp thêm gì (luôn giữ thái độ thận trọng, không kết luận thay kiểm định kết cấu).`
+      : "";
+
   const questionSection = body.userQuestion
     ? `\nCâu hỏi cụ thể của người mua: "${body.userQuestion}"\nHãy trả lời trực tiếp câu hỏi này ngay trong phần nhận định tổng quan (summary) và lồng ghép vào các mục bên dưới.`
     : "";
@@ -177,6 +220,7 @@ function buildConsultPrompt(body: ConsultRequestBody): string {
     "\nCÁC HẠNG MỤC NGƯỜI MUA ĐÃ CHỌN TRÊN CHECKLIST:",
     activeLines,
     skippedPart,
+    photoPrompt,
     questionSection,
   ]
     .filter(Boolean)
@@ -187,7 +231,13 @@ export async function generateConsultation(
   body: ConsultRequestBody,
   apiKey: string | undefined,
   modelOverride?: string,
-): Promise<ConsultResponsePayload> {
+): Promise<{ advice: ConsultResponsePayload; cached: boolean }> {
+  const cacheKey = buildConsultCacheKey(body);
+  const cachedHit = getCachedConsult(cacheKey);
+  if (cachedHit) {
+    return { advice: cachedHit, cached: true };
+  }
+
   const cleanKey = apiKey?.trim();
   if (!cleanKey) {
     throw new Error("MISSING_API_KEY");
@@ -203,6 +253,7 @@ export async function generateConsultation(
   });
 
   const model = modelOverride?.trim() || DEFAULT_GEMINI_MODEL;
+  const hasPhotos = Boolean(body.photos && body.photos.length > 0);
 
   const systemInstruction = [
     "Bạn là kỹ sư giám sát cải tạo nhà ở dân dụng giàu kinh nghiệm tại Hà Nội và TP.HCM, đóng vai trò cố vấn độc lập thứ hai (second opinion) cho người mua nhà cũ trước khi đặt cọc.",
@@ -210,58 +261,85 @@ export async function generateConsultation(
     "Nguyên tắc bắt buộc:",
     "1. Bám sát ĐÚNG các hạng mục người dùng đã chọn và thông tin căn nhà (diện tích, hẻm/chung cư, số WC, hoàn cảnh). Không bịa thêm hư hỏng họ không chọn.",
     "2. Không tự đưa ra báo giá cam kết thay thợ; luôn nhắc tôn trọng khảo sát thực tế nếu có dấu hiệu nặng về kết cấu hoặc thấm.",
-    "3. Nếu có mục 'Chưa rõ', nhắc người mua kiểm tra bổ sung trước khi cọc.",
-    "4. Giữ mỗi gạch đầu dòng súc tích (1–2 câu ngắn, tối đa ~30–35 từ mỗi ý) để người dùng đọc nhanh ngay khi đang đi xem nhà.",
+    "3. Nếu có ảnh đính kèm, nhận xét khách quan đúng những gì thấy trong ảnh và gợi ý mức Nhẹ hay Nặng để người mua đối chiếu lại checklist.",
+    "4. Nếu có mục 'Chưa rõ', nhắc người mua kiểm tra bổ sung trước khi cọc.",
+    "5. Giữ mỗi gạch đầu dòng súc tích (1–2 câu ngắn, tối đa ~30–35 từ mỗi ý) để người dùng đọc nhanh ngay khi đang đi xem nhà.",
   ].join("\n");
 
   const prompt = buildConsultPrompt(body);
+  const contents = hasPhotos
+    ? {
+        parts: [
+          ...body.photos!.map((photo) => ({
+            inlineData: {
+              mimeType: photo.mimeType,
+              data: photo.data,
+            },
+          })),
+          { text: prompt },
+        ],
+      }
+    : prompt;
+
+  const properties: Record<string, unknown> = {
+    summary: {
+      type: Type.STRING,
+      description:
+        "Nhận định tổng quan 2–3 câu ngắn về mức độ sửa chữa của căn nhà này (và trả lời trực tiếp câu hỏi riêng nếu người dùng có hỏi).",
+    },
+    riskAlerts: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: "2–4 rủi ro ẩn hoặc chi phí dễ phát sinh nhất từ đúng các hạng mục đã chọn.",
+    },
+    contractorQuestions: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description:
+        "3–4 câu hỏi thực tế người mua nên hỏi trực tiếp thợ khảo sát hoặc chủ nhà/môi giới.",
+    },
+    savingTips: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: "2–3 gợi ý tối ưu chi phí hoặc chia thứ tự thi công hợp lý.",
+    },
+    negotiationAngle: {
+      type: Type.STRING,
+      description: "1–2 câu gợi ý góc thương lượng hoặc điều kiện trước khi đặt cọc.",
+    },
+  };
+
+  const required = [
+    "summary",
+    "riskAlerts",
+    "contractorQuestions",
+    "savingTips",
+    "negotiationAngle",
+  ];
+
+  if (hasPhotos) {
+    properties.photoObservation = {
+      type: Type.STRING,
+      description:
+        "2–3 câu nhận xét trực tiếp từ ảnh chụp hiện trạng (dấu hiệu nhìn thấy, gợi ý nên chấm Nhẹ hay Nặng, và điểm cần soi thêm tại hiện trường).",
+    };
+    required.push("photoObservation");
+  }
 
   let lastError: unknown;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       const response = await ai.models.generateContent({
         model,
-        contents: prompt,
+        contents,
         config: {
           systemInstruction,
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           responseMimeType: "application/json",
           responseSchema: {
             type: Type.OBJECT,
-            properties: {
-              summary: {
-                type: Type.STRING,
-                description:
-                  "Nhận định tổng quan 2–3 câu ngắn về mức độ sửa chữa của căn nhà này (và trả lời trực tiếp câu hỏi riêng nếu người dùng có hỏi).",
-              },
-              riskAlerts: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-                description: "2–4 rủi ro ẩn hoặc chi phí dễ phát sinh nhất từ đúng các hạng mục đã chọn.",
-              },
-              contractorQuestions: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-                description:
-                  "3–4 câu hỏi thực tế người mua nên hỏi trực tiếp thợ khảo sát hoặc chủ nhà/môi giới.",
-              },
-              savingTips: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-                description: "2–3 gợi ý tối ưu chi phí hoặc chia thứ tự thi công hợp lý.",
-              },
-              negotiationAngle: {
-                type: Type.STRING,
-                description: "1–2 câu gợi ý góc thương lượng hoặc điều kiện trước khi đặt cọc.",
-              },
-            },
-            required: [
-              "summary",
-              "riskAlerts",
-              "contractorQuestions",
-              "savingTips",
-              "negotiationAngle",
-            ],
+            properties,
+            required,
           },
         },
       });
@@ -269,8 +347,11 @@ export async function generateConsultation(
       const raw = (response.text ?? "").trim();
       if (!raw) throw new Error("EMPTY_AI_RESPONSE");
       const parsed = JSON.parse(raw) as ConsultResponsePayload;
-      return {
+      const advice: ConsultResponsePayload = {
         summary: sanitizeText(parsed.summary, 800),
+        ...(hasPhotos && parsed.photoObservation
+          ? { photoObservation: sanitizeText(parsed.photoObservation, 600) }
+          : {}),
         riskAlerts: Array.isArray(parsed.riskAlerts)
           ? parsed.riskAlerts.map((s) => sanitizeText(s, 320)).filter(Boolean).slice(0, 5)
           : [],
@@ -282,6 +363,8 @@ export async function generateConsultation(
           : [],
         negotiationAngle: sanitizeText(parsed.negotiationAngle, 450),
       };
+      setCachedConsult(cacheKey, advice);
+      return { advice, cached: false };
     } catch (err) {
       lastError = err;
       const status =

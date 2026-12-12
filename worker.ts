@@ -3,6 +3,7 @@ import {
   mapAiError,
   validateConsultRequest,
 } from "./src/server/aiConsult";
+import { buildConsultCacheKey, checkAiRateLimit, getCachedConsult } from "./src/server/aiGuard";
 
 interface WorkerEnv {
   GEMINI_API_KEY?: string;
@@ -12,14 +13,27 @@ interface WorkerEnv {
   };
 }
 
-function jsonResponse(body: unknown, status = 200): Response {
+function jsonResponse(
+  body: unknown,
+  status = 200,
+  extraHeaders?: Record<string, string>,
+): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "no-store",
+      ...extraHeaders,
     },
   });
+}
+
+function getWorkerClientIp(request: Request): string {
+  const cfIp = request.headers.get("CF-Connecting-IP");
+  if (cfIp?.trim()) return cfIp.trim();
+  const xff = request.headers.get("X-Forwarded-For");
+  if (xff?.trim()) return xff.split(",")[0].trim();
+  return "worker-client";
 }
 
 export default {
@@ -43,13 +57,31 @@ export default {
         return jsonResponse({ error: validated.error }, 400);
       }
 
+      // Check cache before rate-limit so repeated views of identical checklists are free
+      const cacheKey = buildConsultCacheKey(validated.data);
+      const cached = getCachedConsult(cacheKey);
+      if (cached) {
+        return jsonResponse({ advice: cached, cached: true }, 200);
+      }
+
+      const limit = checkAiRateLimit(getWorkerClientIp(request));
+      if (!limit.allowed) {
+        return jsonResponse(
+          {
+            error: `Bạn đã gửi khá nhiều lượt phân tích AI liên tiếp. Vui lòng thử lại sau khoảng ${Math.ceil(limit.retryAfterSec / 60)} phút.`,
+          },
+          429,
+          { "Retry-After": String(limit.retryAfterSec) },
+        );
+      }
+
       try {
-        const advice = await generateConsultation(
+        const { advice, cached: wasCached } = await generateConsultation(
           validated.data,
           env.GEMINI_API_KEY,
           env.GEMINI_MODEL,
         );
-        return jsonResponse({ advice }, 200);
+        return jsonResponse({ advice, cached: wasCached }, 200);
       } catch (err) {
         console.error("[worker /api/ai-consult] error:", err);
         const mapped = mapAiError(err);

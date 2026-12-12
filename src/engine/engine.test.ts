@@ -14,6 +14,14 @@ import { compareQuote, parseQuoteToVnd } from "./quoteCompare.ts";
 import { decodeShare, encodeShare, shareUrl } from "./share.ts";
 import { splitBeforeMoveIn } from "./situation.ts";
 import { DISTRICTS, districtLabel } from "../data/locations.ts";
+import { formatTyFromVnd, parseAskingPriceTy } from "./savedHomes.ts";
+import {
+  buildConsultCacheKey,
+  checkAiRateLimit,
+  getCachedConsult,
+  resetAiGuardForTests,
+  setCachedConsult,
+} from "../server/aiGuard.ts";
 
 function baseHn() {
   return {
@@ -397,5 +405,56 @@ describe("share & situation", () => {
     assert.equal(districtLabel("hcm", "hcm-tan-phu"), "Quận Tân Phú");
     assert.equal(districtLabel("hn", "hn-cg"), "Cầu Giấy / Đống Đa / Thanh Xuân");
     assert.equal(districtLabel("hcm", "hcm-bt"), "Bình Thạnh / Gò Vấp / Tân Bình");
+  });
+});
+
+describe("savedHomes helpers & AI quota guard", () => {
+  it("parses asking price in ty dong and formats all-in VND totals cleanly", () => {
+    assert.equal(parseAskingPriceTy("4,2"), 4.2);
+    assert.equal(parseAskingPriceTy("3.85"), 3.85);
+    assert.equal(parseAskingPriceTy(""), undefined);
+    assert.equal(parseAskingPriceTy("999"), undefined);
+    assert.equal(formatTyFromVnd(4_280_000_000), "4,28");
+  });
+
+  it("enforces sliding-window rate limit and caches text-only checklists while bypassing photo requests", () => {
+    resetAiGuardForTests();
+    const t0 = 1_700_000_000_000;
+    for (let i = 0; i < 6; i += 1) {
+      assert.equal(checkAiRateLimit("1.2.3.4", t0 + i * 1000).allowed, true);
+    }
+    const blocked = checkAiRateLimit("1.2.3.4", t0 + 7000);
+    assert.equal(blocked.allowed, false);
+    // Different IP is unaffected
+    assert.equal(checkAiRateLimit("5.6.7.8", t0 + 7000).allowed, true);
+
+    const textBody = {
+      cityLabel: "TP.HCM",
+      houseTypeLabel: "Nhà phố",
+      areaM2: "60",
+      wcCount: "2",
+      accessLabel: "Dễ tiếp cận",
+      rangeP25Trieu: "50",
+      rangeP75Trieu: "85",
+      selectedItems: [],
+    };
+    const key = buildConsultCacheKey(textBody);
+    assert.ok(key);
+    const sampleAdvice = {
+      summary: "OK",
+      riskAlerts: [],
+      contractorQuestions: [],
+      savingTips: [],
+      negotiationAngle: "",
+    };
+    setCachedConsult(key, sampleAdvice, t0);
+    assert.deepEqual(getCachedConsult(key, t0 + 5000), sampleAdvice);
+
+    // Photo payloads bypass cache
+    const photoKey = buildConsultCacheKey({
+      ...textBody,
+      photos: [{ mimeType: "image/jpeg", data: "AAAA" }],
+    });
+    assert.equal(photoKey, null);
   });
 });

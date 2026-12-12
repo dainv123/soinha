@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  Camera,
   Check,
   Copy,
   HelpCircle,
@@ -8,6 +9,7 @@ import {
   RefreshCw,
   Sparkles,
   Wrench,
+  X,
 } from "lucide-react";
 import { ITEMS } from "../data/catalog";
 import { districtLabel } from "../data/locations";
@@ -17,10 +19,19 @@ import { track } from "../analytics/track";
 
 type ConsultAdvice = {
   summary: string;
+  photoObservation?: string;
   riskAlerts: string[];
   contractorQuestions: string[];
   savingTips: string[];
   negotiationAngle: string;
+};
+
+type LocalPhoto = {
+  id: string;
+  name: string;
+  mimeType: "image/jpeg";
+  data: string;
+  previewUrl: string;
 };
 
 const PURPOSE_LABEL: Record<string, string> = {
@@ -55,6 +66,50 @@ const QUICK_QUESTIONS = [
   "Cần hỏi thợ câu gì trước khi chốt đặt cọc?",
 ] as const;
 
+const SESSION_CACHE_PREFIX = "soinha_ai_cache_v1:";
+
+/** Compresses an uploaded image on-device to <= 1024px JPEG (~70–150 KB) for fast mobile upload. */
+async function compressImageFile(file: File): Promise<LocalPhoto> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Không đọc được file ảnh này."));
+      el.src = objectUrl;
+    });
+
+    const maxDim = 1024;
+    let { width, height } = img;
+    if (width > maxDim || height > maxDim) {
+      const ratio = Math.min(maxDim / width, maxDim / height);
+      width = Math.max(1, Math.round(width * ratio));
+      height = Math.max(1, Math.round(height * ratio));
+    }
+
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Trình duyệt không hỗ trợ nén ảnh.");
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.78);
+    const base64 = dataUrl.split(",")[1] ?? "";
+    if (!base64) throw new Error("Không xử lý được ảnh đã chọn.");
+
+    return {
+      id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name: file.name || "anh-hien-trang.jpg",
+      mimeType: "image/jpeg",
+      data: base64,
+      previewUrl: dataUrl,
+    };
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 export function AiConsultCard({
   answers,
   result,
@@ -65,10 +120,13 @@ export function AiConsultCard({
   onToast: (msg: string) => void;
 }) {
   const [question, setQuestion] = useState("");
+  const [photos, setPhotos] = useState<LocalPhoto[]>([]);
+  const [compressing, setCompressing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [advice, setAdvice] = useState<ConsultAdvice | null>(null);
   const [copied, setCopied] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const selectedItems = useMemo(() => {
     const lineById = new Map(result.lines.map((l) => [l.id, l]));
@@ -95,7 +153,7 @@ export function AiConsultCard({
     }).map((item) => item.label);
   }, [answers]);
 
-  // Reset stale AI advice when checklist inputs change meaningfully
+  // Reset or restore cached AI advice when checklist inputs change
   const signature = useMemo(
     () =>
       JSON.stringify({
@@ -113,10 +171,47 @@ export function AiConsultCard({
   );
 
   useEffect(() => {
-    setAdvice(null);
     setError(null);
     setCopied(false);
+    try {
+      const cachedRaw = sessionStorage.getItem(SESSION_CACHE_PREFIX + signature);
+      if (cachedRaw) {
+        setAdvice(JSON.parse(cachedRaw) as ConsultAdvice);
+        return;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    setAdvice(null);
   }, [signature]);
+
+  async function handlePhotoFiles(fileList: FileList | null) {
+    if (!fileList || fileList.length === 0) return;
+    const remainingSlots = Math.max(0, 2 - photos.length);
+    if (remainingSlots === 0) {
+      onToast("Chỉ đính kèm tối đa 2 ảnh hiện trạng");
+      return;
+    }
+
+    setCompressing(true);
+    setError(null);
+    try {
+      const files = Array.from(fileList).slice(0, remainingSlots);
+      const next: LocalPhoto[] = [];
+      for (const file of files) {
+        if (!file.type.startsWith("image/")) continue;
+        next.push(await compressImageFile(file));
+      }
+      if (next.length > 0) {
+        setPhotos((prev) => [...prev, ...next].slice(0, 2));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Không thể xử lý ảnh đã chọn.");
+    } finally {
+      setCompressing(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
 
   async function requestConsultation(customQuestion?: string) {
     const activeQuestion = (customQuestion ?? question).trim();
@@ -149,6 +244,7 @@ export function AiConsultCard({
         selectedItems,
         skippedItems,
         userQuestion: activeQuestion,
+        photos: photos.map((p) => ({ mimeType: p.mimeType, data: p.data })),
       };
 
       const res = await fetch("/api/ai-consult", {
@@ -169,9 +265,17 @@ export function AiConsultCard({
       }
 
       setAdvice(data.advice);
+      if (!activeQuestion && photos.length === 0) {
+        try {
+          sessionStorage.setItem(SESSION_CACHE_PREFIX + signature, JSON.stringify(data.advice));
+        } catch {
+          // ignore
+        }
+      }
       track("ai_consult_success", {
         selectedCount: selectedItems.length,
         hasQuestion: Boolean(activeQuestion),
+        photoCount: photos.length,
       });
     } catch (err) {
       const msg =
@@ -189,6 +293,7 @@ export function AiConsultCard({
     const text = [
       `Góc nhìn tham khảo thêm từ AI (${result.location.rateCityLabel}, ${answers.areaM2} m², ước ${formatTrieu(result.p25Vnd)}–${formatTrieu(result.p75Vnd)} tr):`,
       advice.summary,
+      advice.photoObservation ? `\nNhận xét ảnh hiện trạng:\n${advice.photoObservation}` : "",
       advice.riskAlerts.length
         ? `\nRủi ro dễ phát sinh:\n${advice.riskAlerts.map((r) => `- ${r}`).join("\n")}`
         : "",
@@ -227,11 +332,11 @@ export function AiConsultCard({
             </h2>
           </div>
           <p className="text-xs sm:text-sm text-[#687582]">
-            Phân tích độc lập dựa trên{" "}
+            Phân tích dựa trên{" "}
             {selectedItems.length > 0
-              ? `${selectedItems.length} hạng mục bạn đánh dấu`
-              : "checklist hiện trạng của bạn"}
-            {skippedItems.length > 0 ? ` và ${skippedItems.length} mục chưa rõ` : ""} để gợi ý rủi ro ẩn &amp; câu hỏi cho thợ.
+              ? `${selectedItems.length} hạng mục đã đánh dấu`
+              : "checklist hiện trạng"}
+            {skippedItems.length > 0 ? `, ${skippedItems.length} mục chưa rõ` : ""} và tuỳ chọn kèm tối đa 2 ảnh chụp vết nứt / thấm.
           </p>
         </div>
 
@@ -247,7 +352,7 @@ export function AiConsultCard({
         ) : null}
       </div>
 
-      {/* Optional question input + trigger */}
+      {/* Optional question + photo attachment + trigger */}
       <div className="space-y-2.5">
         <div className="flex flex-col sm:flex-row gap-2">
           <input
@@ -256,39 +361,90 @@ export function AiConsultCard({
             maxLength={300}
             onChange={(e) => setQuestion(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !loading) {
+              if (e.key === "Enter" && !loading && !compressing) {
                 e.preventDefault();
                 void requestConsultation();
               }
             }}
-            placeholder="Hỏi thêm về căn này (tuỳ chọn), VD: Nên sửa WC hay sơn trước?"
+            placeholder="Hỏi thêm về căn này (tuỳ chọn), VD: Vết nứt này là Nhẹ hay Nặng?"
             aria-label="Câu hỏi cụ thể gửi AI tham khảo"
             className="flex-1 h-11 px-3.5 rounded-lg border border-[#CBD2D9] focus:border-[#0E4D45] bg-white text-sm text-[#11181C] placeholder:text-[#9AA5B1]"
           />
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => void requestConsultation()}
-            className="min-h-[44px] px-4 rounded-lg bg-[#0E4D45] hover:bg-[#0A3A34] disabled:bg-[#9FB7B3] disabled:cursor-not-allowed text-white text-sm font-medium inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors cursor-pointer shrink-0"
-          >
-            {loading ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Đang phân tích…</span>
-              </>
-            ) : advice ? (
-              <>
-                <RefreshCw className="w-4 h-4" />
-                <span>Hỏi lại AI</span>
-              </>
-            ) : (
-              <>
-                <Sparkles className="w-4 h-4" />
-                <span>Phân tích checklist</span>
-              </>
-            )}
-          </button>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              className="hidden"
+              onChange={(e) => void handlePhotoFiles(e.target.files)}
+            />
+            <button
+              type="button"
+              disabled={loading || compressing || photos.length >= 2}
+              onClick={() => fileInputRef.current?.click()}
+              title="Đính kèm ảnh vết nứt, thấm, tường (tối đa 2 ảnh)"
+              className="min-h-[44px] px-3 rounded-lg border border-[#CBD2D9] bg-white hover:bg-[#F7F8F9] disabled:opacity-50 disabled:cursor-not-allowed text-xs sm:text-sm font-medium text-[#11181C] inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+            >
+              <Camera className="w-4 h-4 text-[#0E4D45] shrink-0" />
+              <span>{photos.length > 0 ? `Ảnh (${photos.length}/2)` : "Thêm ảnh"}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={loading || compressing}
+              onClick={() => void requestConsultation()}
+              className="flex-1 sm:flex-initial min-h-[44px] px-4 rounded-lg bg-[#0E4D45] hover:bg-[#0A3A34] disabled:bg-[#9FB7B3] disabled:cursor-not-allowed text-white text-sm font-medium inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Đang phân tích…</span>
+                </>
+              ) : advice ? (
+                <>
+                  <RefreshCw className="w-4 h-4" />
+                  <span>Phân tích lại</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-4 h-4" />
+                  <span>Phân tích</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
+
+        {/* Attached photo previews */}
+        {photos.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            {photos.map((photo) => (
+              <div
+                key={photo.id}
+                className="relative w-16 h-16 rounded-lg overflow-hidden border border-[#CBD2D9] bg-[#F7F8F9] shrink-0"
+              >
+                <img
+                  src={photo.previewUrl}
+                  alt={`Ảnh hiện trạng ${photo.name}`}
+                  className="w-full h-full object-cover"
+                />
+                <button
+                  type="button"
+                  aria-label={`Bỏ ảnh ${photo.name}`}
+                  onClick={() => setPhotos((prev) => prev.filter((p) => p.id !== photo.id))}
+                  className="absolute top-1 right-1 w-5 h-5 rounded-full bg-[#11181C]/80 hover:bg-[#11181C] text-white flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            ))}
+            <p className="text-xs text-[#687582]">
+              Ảnh tự nén gọn trên máy trước khi gửi AI nhận xét mức Nhẹ / Nặng.
+            </p>
+          </div>
+        ) : null}
 
         {/* Quick prompts */}
         {!advice && !loading ? (
@@ -339,6 +495,17 @@ export function AiConsultCard({
       {/* Structured AI Output */}
       {advice && !loading ? (
         <div className="space-y-4 pt-2 border-t border-[#E2E6EA]">
+          {/* Photo Observation (when user attached images) */}
+          {advice.photoObservation ? (
+            <div className="rounded-lg bg-[#FFFBEB] border border-[#FDE68A] px-4 py-3.5">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-[#92400E] mb-1">
+                <Camera className="w-3.5 h-3.5 shrink-0" />
+                <span>Nhận xét từ ảnh hiện trạng</span>
+              </div>
+              <p className="text-sm text-[#78350F] leading-relaxed">{advice.photoObservation}</p>
+            </div>
+          ) : null}
+
           {/* Summary */}
           <div className="rounded-lg bg-[#EAF3F1]/60 border border-[#0E4D45]/15 px-4 py-3.5">
             <p className="text-xs font-semibold text-[#0E4D45] mb-1">Nhận định nhanh</p>
@@ -346,7 +513,6 @@ export function AiConsultCard({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {/* Risk Alerts */}
             {advice.riskAlerts.length > 0 ? (
               <div className="rounded-lg border border-[#E2E6EA] bg-[#F7F8F9] p-4 space-y-2">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-[#B45309]">
@@ -361,7 +527,6 @@ export function AiConsultCard({
               </div>
             ) : null}
 
-            {/* Contractor Questions */}
             {advice.contractorQuestions.length > 0 ? (
               <div className="rounded-lg border border-[#E2E6EA] bg-[#F7F8F9] p-4 space-y-2">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-[#0E4D45]">
@@ -377,7 +542,6 @@ export function AiConsultCard({
             ) : null}
           </div>
 
-          {/* Saving Tips & Negotiation Angle */}
           {advice.savingTips.length > 0 || advice.negotiationAngle ? (
             <div className="rounded-lg border border-[#E2E6EA] bg-white p-4 space-y-2.5">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-[#11181C]">
@@ -401,7 +565,7 @@ export function AiConsultCard({
           ) : null}
 
           <p className="text-[11px] text-[#687582]">
-            Gợi ý được tạo tự động bởi AI từ checklist bạn chọn — chỉ dùng làm nguồn tham khảo thêm, không thay thế kỹ sư khảo sát hay báo giá thi công.
+            Gợi ý được tạo tự động bởi AI từ checklist và ảnh bạn chọn — chỉ dùng làm nguồn tham khảo thêm, không thay thế kỹ sư khảo sát hay báo giá thi công.
           </p>
         </div>
       ) : null}

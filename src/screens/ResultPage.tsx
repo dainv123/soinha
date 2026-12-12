@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  Download,
   ExternalLink,
   PenLine,
   Scale,
@@ -16,6 +17,7 @@ import { AiConsultCard } from "../components/AiConsultCard";
 import { QuoteCompareModal } from "../components/QuoteCompareModal";
 import { DrawerModal } from "../components/DrawerModal";
 import { estimate, formatTrieu } from "../engine/estimate";
+import { downloadReportPng } from "../engine/reportImage";
 import { isCompleter, remainingCount, type Answers } from "../engine/formRules";
 import { shareUrl } from "../engine/share";
 import {
@@ -54,6 +56,7 @@ export function ResultPage({
 
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [exportingPng, setExportingPng] = useState(false);
   const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [quoteOpen, setQuoteOpen] = useState(false);
@@ -93,6 +96,22 @@ export function ResultPage({
     onSaveHome();
     setSaved(true);
     setToast("Đã lưu căn này vào danh sách trên máy");
+  }
+
+  async function handleDownloadImage() {
+    if (exportingPng) return;
+    setExportingPng(true);
+    try {
+      const ok = await downloadReportPng(answers, result);
+      if (ok) {
+        track("result_png_download");
+        setToast("Đã tải ảnh báo cáo — sẵn sàng gửi Zalo ngay");
+      } else {
+        setToast("Không tạo được ảnh trên trình duyệt này");
+      }
+    } finally {
+      setExportingPng(false);
+    }
   }
 
   function submitAction() {
@@ -196,7 +215,17 @@ export function ResultPage({
               <span>{copied ? "Đã sao chép link kết quả" : "Sao chép link kết quả"}</span>
             </button>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={exportingPng}
+                onClick={() => void handleDownloadImage()}
+                className="min-h-[42px] px-2.5 rounded-lg bg-white/12 hover:bg-white/20 disabled:opacity-60 border border-white/20 text-white text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>{exportingPng ? "Đang tạo…" : "Ảnh gửi Zalo"}</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => setQuoteOpen(true)}

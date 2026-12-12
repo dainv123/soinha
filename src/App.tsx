@@ -18,6 +18,7 @@ import {
   deleteSavedHome,
   loadSavedHomes,
   saveHomeEstimate,
+  updateSavedHomeAskingPrice,
   type SavedHome,
 } from "./engine/savedHomes";
 import type { HouseType } from "./data/catalog";
@@ -258,6 +259,9 @@ export default function App() {
             onStart={startFresh}
             onOpenSaved={openSavedHome}
             onDeleteSaved={(id) => setSavedHomes(deleteSavedHome(id))}
+            onUpdateSavedAskingPrice={(id, priceTy) =>
+              setSavedHomes(updateSavedHomeAskingPrice(id, priceTy))
+            }
           />
         ) : screen === "context" ? (
           <ContextPage

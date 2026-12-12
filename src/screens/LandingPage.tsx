@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, ChevronDown, ChevronUp, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowRight, ChevronDown, ChevronUp, RotateCcw, Scale, Trash2 } from "lucide-react";
 import { track } from "../analytics/track";
 import { formatTrieu } from "../engine/estimate";
 import type { SavedHome } from "../engine/savedHomes";
+import { CompareHomesModal } from "../components/CompareHomesModal";
 
 const HERO_IMAGE = "/src/assets/images/hero_vietnam_renovation_1797070077456.jpg";
 
@@ -15,6 +16,7 @@ export function LandingPage({
   onStart,
   onOpenSaved,
   onDeleteSaved,
+  onUpdateSavedAskingPrice,
 }: {
   brokenLink: boolean;
   resumeOffer: boolean;
@@ -24,9 +26,11 @@ export function LandingPage({
   onStart: () => void;
   onOpenSaved: (home: SavedHome) => void;
   onDeleteSaved: (id: string) => void;
+  onUpdateSavedAskingPrice: (id: string, askingPriceTy: number | undefined) => void;
 }) {
   const [openTrust, setOpenTrust] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(false);
 
   useEffect(() => {
     track("landing_view", {
@@ -208,13 +212,26 @@ export function LandingPage({
       {/* Saved Homes Ledger (Local Device) */}
       {savedHomes.length > 0 ? (
         <section aria-labelledby="saved-homes-heading" className="pt-8 border-t border-[#E2E6EA]">
-          <div className="flex items-baseline justify-between gap-4 mb-4">
-            <h2 id="saved-homes-heading" className="font-display text-xl font-semibold text-[#11181C]">
-              Các căn đã lưu trên thiết bị này
-            </h2>
-            <span className="text-xs text-[#687582] tabular-nums">
-              {savedHomes.length} căn
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div className="flex items-baseline gap-2.5">
+              <h2 id="saved-homes-heading" className="font-display text-xl font-semibold text-[#11181C]">
+                Các căn đã lưu trên thiết bị này
+              </h2>
+              <span className="text-xs text-[#687582] tabular-nums">
+                ({savedHomes.length} căn)
+              </span>
+            </div>
+
+            {savedHomes.length >= 2 ? (
+              <button
+                type="button"
+                onClick={() => setCompareOpen(true)}
+                className="min-h-[38px] px-3.5 rounded-lg border border-[#0E4D45] bg-[#EAF3F1] hover:bg-[#DCECE8] text-[#0E4D45] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+              >
+                <Scale className="w-4 h-4 shrink-0" />
+                <span>So sánh các căn</span>
+              </button>
+            ) : null}
           </div>
 
           <div className="bg-white rounded-xl border border-[#E2E6EA] divide-y divide-[#E2E6EA] overflow-hidden">
@@ -229,8 +246,16 @@ export function LandingPage({
                   className="text-left flex-1 min-w-0 cursor-pointer"
                 >
                   <p className="text-sm font-semibold text-[#11181C] truncate">{home.title}</p>
-                  <p className="text-xs text-[#687582] mt-0.5 flex items-center gap-2">
+                  <p className="text-xs text-[#687582] mt-0.5 flex flex-wrap items-center gap-2">
                     <span>{home.subtitle}</span>
+                    {home.askingPriceTy ? (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono text-[#11181C]">
+                          Rao {home.askingPriceTy.toLocaleString("vi-VN")} tỷ
+                        </span>
+                      </>
+                    ) : null}
                     <span aria-hidden="true">·</span>
                     <span>
                       {new Date(home.savedAt).toLocaleDateString("vi-VN", {
@@ -261,6 +286,15 @@ export function LandingPage({
             ))}
           </div>
         </section>
+      ) : null}
+
+      {compareOpen && savedHomes.length >= 2 ? (
+        <CompareHomesModal
+          homes={savedHomes}
+          onUpdateAskingPrice={onUpdateSavedAskingPrice}
+          onOpenHome={onOpenSaved}
+          onClose={() => setCompareOpen(false)}
+        />
       ) : null}
     </div>
   );
