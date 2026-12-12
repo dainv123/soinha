@@ -1,4 +1,4 @@
-import { ITEMS, type ItemGroup, type ItemId } from "../data/catalog";
+import { ITEMS, type ItemGroup, type ItemId, type ResultLineId } from "../data/catalog";
 import type { Answers } from "./formRules";
 import type { EstimateResult, LineRange } from "./estimate";
 import { formatTrieu } from "./estimate";
@@ -7,19 +7,19 @@ const GROUP_URGENCY: Record<
   Answers["purpose"] | "default",
   Partial<Record<ItemGroup, number>>
 > = {
-  live: { structure_leak: 40, electric_water: 30, wet: 20, finish: 10 },
-  rent: { wet: 35, electric_water: 30, structure_leak: 25, finish: 20 },
-  resell: { structure_leak: 35, finish: 30, wet: 20, electric_water: 15 },
-  "": { structure_leak: 35, electric_water: 25, wet: 25, finish: 15 },
-  default: { structure_leak: 35, electric_water: 25, wet: 25, finish: 15 },
+  live: { structure_leak: 40, electric_water: 30, wet: 20, finish: 10, site_overhead: 5 },
+  rent: { wet: 35, electric_water: 30, structure_leak: 25, finish: 20, site_overhead: 5 },
+  resell: { structure_leak: 35, finish: 30, wet: 20, electric_water: 15, site_overhead: 5 },
+  "": { structure_leak: 35, electric_water: 25, wet: 25, finish: 15, site_overhead: 5 },
+  default: { structure_leak: 35, electric_water: 25, wet: 25, finish: 15, site_overhead: 5 },
 };
 
-export function urgencyScore(itemId: ItemId, answers: Answers): number {
+export function urgencyScore(itemId: ResultLineId, answers: Answers): number {
   const item = ITEMS.find((i) => i.id === itemId);
-  if (!item) return 0;
+  if (!item) return 5;
   const map = GROUP_URGENCY[answers.purpose] ?? GROUP_URGENCY.default;
   let score = map[item.group] ?? 10;
-  const sev = answers.severityByItemId[itemId];
+  const sev = answers.severityByItemId[item.id as ItemId];
   if (sev === "heavy") score += 50;
   else if (sev === "light") score += 20;
   if (answers.timeline === "asap") score += 15;
@@ -34,15 +34,19 @@ export function splitBeforeMoveIn(
   const asap = answers.timeline === "asap" || answers.purpose === "live";
   const before: LineRange[] = [];
   const defer: LineRange[] = [];
+
   for (const line of result.lines) {
+    // Keep site overhead (demolition/contingency) in breakdown, not duplicated as a separate move-in task
+    if (line.group === "site_overhead") continue;
     const item = ITEMS.find((i) => i.id === line.id);
-    const sev = answers.severityByItemId[line.id];
+    const sev = item ? answers.severityByItemId[item.id] : undefined;
     const heavy = sev === "heavy";
     const structure =
       item?.group === "structure_leak" || item?.group === "electric_water" || item?.group === "wet";
     if (heavy || (asap && structure) || item?.structuralFlag) before.push(line);
     else defer.push(line);
   }
+
   before.sort((a, b) => urgencyScore(b.id, answers) - urgencyScore(a.id, answers));
   defer.sort((a, b) => urgencyScore(b.id, answers) - urgencyScore(a.id, answers));
   return { before, defer };

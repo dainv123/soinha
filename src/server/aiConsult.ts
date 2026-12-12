@@ -1,0 +1,331 @@
+import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
+
+export const DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen";
+
+export type ConsultChecklistItem = {
+  label: string;
+  severity: "light" | "heavy" | "skip";
+  p25Trieu?: string;
+  p75Trieu?: string;
+};
+
+export type ConsultRequestBody = {
+  cityLabel: string;
+  districtLabel?: string;
+  houseTypeLabel: string;
+  areaM2: string;
+  wcCount: string;
+  floorCount?: string;
+  yearBuilt?: string;
+  accessLabel: string;
+  purposeLabel?: string;
+  budgetLabel?: string;
+  timelineLabel?: string;
+  dealStageLabel?: string;
+  note?: string;
+  rangeP25Trieu: string;
+  rangeP75Trieu: string;
+  usedMaintenanceBuffer?: boolean;
+  hasStructuralFlag?: boolean;
+  selectedItems: ConsultChecklistItem[];
+  skippedItems?: string[];
+  userQuestion?: string;
+};
+
+export type ConsultResponsePayload = {
+  summary: string;
+  riskAlerts: string[];
+  contractorQuestions: string[];
+  savingTips: string[];
+  negotiationAngle: string;
+};
+
+function sanitizeText(val: unknown, maxLen: number): string {
+  if (typeof val !== "string") return "";
+  return val.replace(/\s+/g, " ").trim().slice(0, maxLen);
+}
+
+export function validateConsultRequest(
+  rawInput: unknown,
+): { ok: true; data: ConsultRequestBody } | { ok: false; error: string } {
+  if (!rawInput || typeof rawInput !== "object") {
+    return { ok: false, error: "Dữ liệu checklist không hợp lệ." };
+  }
+
+  const raw = rawInput as Partial<ConsultRequestBody>;
+  const cityLabel = sanitizeText(raw.cityLabel, 60);
+  const houseTypeLabel = sanitizeText(raw.houseTypeLabel, 60);
+  const areaM2 = sanitizeText(raw.areaM2, 20);
+  const rangeP25Trieu = sanitizeText(raw.rangeP25Trieu, 20);
+  const rangeP75Trieu = sanitizeText(raw.rangeP75Trieu, 20);
+
+  if (!cityLabel || !houseTypeLabel || !areaM2 || !rangeP25Trieu || !rangeP75Trieu) {
+    return { ok: false, error: "Thiếu thông tin cơ bản của căn nhà để phân tích." };
+  }
+
+  const selectedItems: ConsultChecklistItem[] = Array.isArray(raw.selectedItems)
+    ? raw.selectedItems
+        .filter(
+          (item): item is ConsultChecklistItem =>
+            Boolean(item) &&
+            typeof item.label === "string" &&
+            (item.severity === "light" ||
+              item.severity === "heavy" ||
+              item.severity === "skip"),
+        )
+        .slice(0, 15)
+        .map((item) => ({
+          label: sanitizeText(item.label, 100),
+          severity: item.severity,
+          p25Trieu: sanitizeText(item.p25Trieu, 20),
+          p75Trieu: sanitizeText(item.p75Trieu, 20),
+        }))
+    : [];
+
+  const skippedItems = Array.isArray(raw.skippedItems)
+    ? raw.skippedItems
+        .filter((s): s is string => typeof s === "string")
+        .map((s) => sanitizeText(s, 100))
+        .filter(Boolean)
+        .slice(0, 15)
+    : [];
+
+  return {
+    ok: true,
+    data: {
+      cityLabel,
+      districtLabel: sanitizeText(raw.districtLabel, 80),
+      houseTypeLabel,
+      areaM2,
+      wcCount: sanitizeText(raw.wcCount, 10) || "1",
+      floorCount: sanitizeText(raw.floorCount, 10),
+      yearBuilt: sanitizeText(raw.yearBuilt, 10),
+      accessLabel: sanitizeText(raw.accessLabel, 100) || "Chưa rõ",
+      purposeLabel: sanitizeText(raw.purposeLabel, 40),
+      budgetLabel: sanitizeText(raw.budgetLabel, 40),
+      timelineLabel: sanitizeText(raw.timelineLabel, 40),
+      dealStageLabel: sanitizeText(raw.dealStageLabel, 40),
+      note: sanitizeText(raw.note, 100),
+      rangeP25Trieu,
+      rangeP75Trieu,
+      usedMaintenanceBuffer: Boolean(raw.usedMaintenanceBuffer),
+      hasStructuralFlag: Boolean(raw.hasStructuralFlag),
+      selectedItems,
+      skippedItems,
+      userQuestion: sanitizeText(raw.userQuestion, 300),
+    },
+  };
+}
+
+function buildConsultPrompt(body: ConsultRequestBody): string {
+  const activeLines =
+    body.selectedItems.length > 0
+      ? body.selectedItems
+          .map((item) => {
+            const sevLabel =
+              item.severity === "heavy"
+                ? "Nặng"
+                : item.severity === "light"
+                  ? "Nhẹ"
+                  : "Chưa rõ";
+            const costPart =
+              item.p25Trieu && item.p75Trieu ? ` (ước ${item.p25Trieu}–${item.p75Trieu} tr)` : "";
+            return `- ${item.label}: mức ${sevLabel}${costPart}`;
+          })
+          .join("\n")
+      : "- Không có hạng mục hư hỏng nào được đánh dấu (chỉ tính đệm bảo trì nhỏ).";
+
+  const skippedPart =
+    body.skippedItems && body.skippedItems.length > 0
+      ? `\nCác hạng mục người mua chưa kiểm tra được ("Chưa rõ"): ${body.skippedItems.join(", ")}.`
+      : "";
+
+  const situationBits = [
+    body.purposeLabel ? `Mục đích: ${body.purposeLabel}` : "",
+    body.budgetLabel ? `Ngân sách sửa còn lại: ${body.budgetLabel}` : "",
+    body.timelineLabel ? `Thời gian cần xong: ${body.timelineLabel}` : "",
+    body.dealStageLabel ? `Thế thương lượng: ${body.dealStageLabel}` : "",
+  ]
+    .filter(Boolean)
+    .join(" | ");
+
+  const houseMeta = [
+    `Loại nhà: ${body.houseTypeLabel}`,
+    `Khu vực: ${body.cityLabel}${body.districtLabel ? ` (${body.districtLabel})` : ""}`,
+    `Diện tích: ${body.areaM2} m²`,
+    `Số WC: ${body.wcCount}`,
+    body.floorCount ? `Tầng: ${body.floorCount}` : "",
+    body.yearBuilt ? `Năm xây ước chừng: ${body.yearBuilt}` : "",
+    `Điều kiện vận chuyển/thi công: ${body.accessLabel}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const questionSection = body.userQuestion
+    ? `\nCâu hỏi cụ thể của người mua: "${body.userQuestion}"\nHãy trả lời trực tiếp câu hỏi này ngay trong phần nhận định tổng quan (summary) và lồng ghép vào các mục bên dưới.`
+    : "";
+
+  return [
+    "THÔNG TIN CĂN NHÀ ĐANG XEM:",
+    houseMeta,
+    body.note ? `Ghi chú căn: ${body.note}` : "",
+    situationBits ? `Hoàn cảnh người mua: ${situationBits}` : "",
+    `Khoảng chi phí ước tính hiện tại của công cụ: ${body.rangeP25Trieu} – ${body.rangeP75Trieu} triệu đồng (đã gồm nhân công/vật tư phổ thông, phá dỡ & xà bần liên quan, dự phòng 12–18%; chưa gồm nội thất rời/tủ bếp mới/xây mới/VAT).`,
+    body.hasStructuralFlag
+      ? "Cảnh báo: Có dấu hiệu kết cấu nặng (nứt chéo/nghiêng/võng)."
+      : "",
+    "\nCÁC HẠNG MỤC NGƯỜI MUA ĐÃ CHỌN TRÊN CHECKLIST:",
+    activeLines,
+    skippedPart,
+    questionSection,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+export async function generateConsultation(
+  body: ConsultRequestBody,
+  apiKey: string | undefined,
+  modelOverride?: string,
+): Promise<ConsultResponsePayload> {
+  const cleanKey = apiKey?.trim();
+  if (!cleanKey) {
+    throw new Error("MISSING_API_KEY");
+  }
+
+  const ai = new GoogleGenAI({
+    apiKey: cleanKey,
+    httpOptions: {
+      headers: {
+        "User-Agent": "aistudio-build",
+      },
+    },
+  });
+
+  const model = modelOverride?.trim() || DEFAULT_GEMINI_MODEL;
+
+  const systemInstruction = [
+    "Bạn là kỹ sư giám sát cải tạo nhà ở dân dụng giàu kinh nghiệm tại Hà Nội và TP.HCM, đóng vai trò cố vấn độc lập thứ hai (second opinion) cho người mua nhà cũ trước khi đặt cọc.",
+    "Phong cách: thực tế, thẳng thắn, ngắn gọn, dễ hiểu bằng tiếng Việt tự nhiên, không văn hoa quảng cáo.",
+    "Nguyên tắc bắt buộc:",
+    "1. Bám sát ĐÚNG các hạng mục người dùng đã chọn và thông tin căn nhà (diện tích, hẻm/chung cư, số WC, hoàn cảnh). Không bịa thêm hư hỏng họ không chọn.",
+    "2. Không tự đưa ra báo giá cam kết thay thợ; luôn nhắc tôn trọng khảo sát thực tế nếu có dấu hiệu nặng về kết cấu hoặc thấm.",
+    "3. Nếu có mục 'Chưa rõ', nhắc người mua kiểm tra bổ sung trước khi cọc.",
+    "4. Giữ mỗi gạch đầu dòng súc tích (1–2 câu ngắn, tối đa ~30–35 từ mỗi ý) để người dùng đọc nhanh ngay khi đang đi xem nhà.",
+  ].join("\n");
+
+  const prompt = buildConsultPrompt(body);
+
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents: prompt,
+        config: {
+          systemInstruction,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              summary: {
+                type: Type.STRING,
+                description:
+                  "Nhận định tổng quan 2–3 câu ngắn về mức độ sửa chữa của căn nhà này (và trả lời trực tiếp câu hỏi riêng nếu người dùng có hỏi).",
+              },
+              riskAlerts: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: "2–4 rủi ro ẩn hoặc chi phí dễ phát sinh nhất từ đúng các hạng mục đã chọn.",
+              },
+              contractorQuestions: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description:
+                  "3–4 câu hỏi thực tế người mua nên hỏi trực tiếp thợ khảo sát hoặc chủ nhà/môi giới.",
+              },
+              savingTips: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: "2–3 gợi ý tối ưu chi phí hoặc chia thứ tự thi công hợp lý.",
+              },
+              negotiationAngle: {
+                type: Type.STRING,
+                description: "1–2 câu gợi ý góc thương lượng hoặc điều kiện trước khi đặt cọc.",
+              },
+            },
+            required: [
+              "summary",
+              "riskAlerts",
+              "contractorQuestions",
+              "savingTips",
+              "negotiationAngle",
+            ],
+          },
+        },
+      });
+
+      const raw = (response.text ?? "").trim();
+      if (!raw) throw new Error("EMPTY_AI_RESPONSE");
+      const parsed = JSON.parse(raw) as ConsultResponsePayload;
+      return {
+        summary: sanitizeText(parsed.summary, 800),
+        riskAlerts: Array.isArray(parsed.riskAlerts)
+          ? parsed.riskAlerts.map((s) => sanitizeText(s, 320)).filter(Boolean).slice(0, 5)
+          : [],
+        contractorQuestions: Array.isArray(parsed.contractorQuestions)
+          ? parsed.contractorQuestions.map((s) => sanitizeText(s, 320)).filter(Boolean).slice(0, 5)
+          : [],
+        savingTips: Array.isArray(parsed.savingTips)
+          ? parsed.savingTips.map((s) => sanitizeText(s, 320)).filter(Boolean).slice(0, 4)
+          : [],
+        negotiationAngle: sanitizeText(parsed.negotiationAngle, 450),
+      };
+    } catch (err) {
+      lastError = err;
+      const status =
+        typeof err === "object" && err !== null && "status" in err
+          ? Number((err as { status?: number }).status)
+          : 0;
+      if (attempt === 0 && (status >= 500 || status === 0)) {
+        await new Promise((r) => setTimeout(r, 700));
+        continue;
+      }
+      break;
+    }
+  }
+  throw lastError;
+}
+
+export function mapAiError(err: unknown): { status: number; error: string } {
+  const message = err instanceof Error ? err.message : String(err);
+  const status =
+    typeof err === "object" && err !== null && "status" in err
+      ? Number((err as { status?: number }).status)
+      : 0;
+
+  if (message === "MISSING_API_KEY") {
+    return {
+      status: 503,
+      error:
+        "Chưa cấu hình GEMINI_API_KEY trên máy chủ. Hãy thêm secret GEMINI_API_KEY (Cloudflare Workers hoặc Settings > Secrets).",
+    };
+  }
+  if (status === 400 || status === 403 || /API_KEY_INVALID|PERMISSION_DENIED/i.test(message)) {
+    return {
+      status: 403,
+      error: "Khóa AI chưa hợp lệ hoặc chưa đủ quyền. Vui lòng kiểm tra lại GEMINI_API_KEY.",
+    };
+  }
+  if (status === 429 || /RESOURCE_EXHAUSTED/i.test(message)) {
+    return {
+      status: 429,
+      error: "Lượt gọi AI miễn phí đang tạm chạm giới hạn. Vui lòng đợi khoảng 1 phút rồi thử lại.",
+    };
+  }
+  return {
+    status: 502,
+    error: "Không nhận được phản hồi từ AI lúc này. Vui lòng thử lại sau ít giây.",
+  };
+}

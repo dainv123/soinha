@@ -1,20 +1,34 @@
 import {
   CITATION,
+  CITATIONS,
+  CONTINGENCY_RATE,
+  DEMOLITION_RATE,
   ITEMS,
   MAINTENANCE_BUFFER_FACTOR,
+  RUBBLE_TRIP_RATE,
   SEVERITY_FACTOR,
-  WC_M2,
+  WALL_TO_FLOOR_RATIO,
+  WC_PLUMBING_M2,
+  WC_WATERPROOF_M2,
+  type CitationSource,
   type City,
   type ItemGroup,
   type ItemId,
+  type ResultLineId,
   type Severity,
 } from "../data/catalog";
 import { accessCoeff, cityLabel, districtLabel } from "../data/locations";
 import { parseArea, parseFloor, parseWc, parseYear, type Answers } from "./formRules";
 
-const CAP_RATIO = 2.5;
+const CAP_RATIO = 2.4;
 
-export type LineRange = { id: ItemId; group: ItemGroup; label: string; p25: number; p75: number };
+export type LineRange = {
+  id: ResultLineId;
+  group: ItemGroup;
+  label: string;
+  p25: number;
+  p75: number;
+};
 
 export type Confidence = "low" | "medium" | "high";
 
@@ -31,6 +45,7 @@ export type EstimateResult = {
   ratioBeforeCap: number;
   capped: boolean;
   citationUrl: string;
+  citations: CitationSource[];
   confidence: Confidence;
   flags: { structural: boolean; uncertain: boolean; legal: boolean };
   lines: LineRange[];
@@ -40,11 +55,15 @@ export type EstimateResult = {
   location: LocationEffect;
 };
 
-function yearCoeff(year: number | "empty"): number {
+export function yearCoeff(
+  year: number | "empty",
+  referenceYear: number = new Date().getFullYear(),
+): number {
   if (year === "empty") return 1;
-  if (year < 1980) return 1.12;
-  if (year <= 1999) return 1.06;
-  if (year <= 2015) return 1.02;
+  const age = Math.max(0, referenceYear - year);
+  if (age > 45) return 1.12;
+  if (age > 25) return 1.06;
+  if (age > 10) return 1.02;
   return 1;
 }
 
@@ -56,7 +75,7 @@ function floorCoeff(answers: Answers, itemId: ItemId): number {
   return 1;
 }
 
-function qtyFor(itemId: ItemId, answers: Answers): number {
+export function qtyFor(itemId: ItemId, answers: Answers): number {
   const item = ITEMS.find((row) => row.id === itemId);
   if (!item) return 0;
   const area = parseArea(answers.areaM2) ?? 0;
@@ -64,8 +83,22 @@ function qtyFor(itemId: ItemId, answers: Answers): number {
   switch (item.qty) {
     case "area":
       return area;
-    case "wc":
-      return wc * WC_M2;
+    case "wall_area":
+      return area * WALL_TO_FLOOR_RATIO;
+    case "wall_damp_area":
+      return area;
+    case "crack_area":
+      return area > 0 ? Math.min(area, Math.max(10, area * 0.35)) : 0;
+    case "roof_area":
+      return area <= 50 ? area : Math.max(45, area * 0.5);
+    case "wc_plumbing":
+      return wc * WC_PLUMBING_M2;
+    case "wc_waterproof":
+      return wc * WC_WATERPROOF_M2;
+    case "wc_set":
+      return wc;
+    case "door_set":
+      return area > 0 ? Math.max(2, Math.min(8, Math.round(area / 22))) : 2;
     case "none":
       return 0;
     default: {
@@ -103,11 +136,18 @@ export function estimate(answers: Answers): EstimateResult {
   const rateCity = (answers.city === "hn" || answers.city === "hcm" ? answers.city : "hcm") as City;
   const aCoeff = accessCoeff(answers.access);
   const y = parseYear(answers.yearBuilt) ?? "empty";
+  const area = parseArea(answers.areaM2) ?? 0;
+  const wc = parseWc(answers.wcCount) ?? 1;
+
   const lines: LineRange[] = [];
   let skipCount = 0;
   let answered = 0;
   const proInspectIds: ItemId[] = [];
   let structural = false;
+
+  let demoAreaEquiv = 0;
+  let heavyDemoCount = 0;
+  let lightDemoCount = 0;
 
   for (const item of ITEMS) {
     if (answers.houseType === "apartment" && item.hideIfApartment) continue;
@@ -125,6 +165,7 @@ export function estimate(answers: Answers): EstimateResult {
     const ms = moneySeverity(sev);
     if (!ms || ms === "none" || ms === "skip") continue;
     if (!item.money) continue;
+
     const factor = SEVERITY_FACTOR[ms];
     const qty = qtyFor(item.id, answers);
     const rate = item.rates[rateCity];
@@ -135,15 +176,28 @@ export function estimate(answers: Answers): EstimateResult {
       p75 *= 1.35;
     }
     lines.push({ id: item.id, group: item.group, label: item.label, p25, p75 });
+
+    if (item.demolitionTrigger) {
+      if (ms === "heavy") heavyDemoCount += 1;
+      else if (ms === "light") lightDemoCount += 1;
+
+      if (item.id === "19" || item.id === "18") {
+        demoAreaEquiv = Math.max(demoAreaEquiv, area * (ms === "heavy" ? 0.85 : 0.35));
+      } else if (item.id === "4") {
+        demoAreaEquiv += wc * 6 * (ms === "heavy" ? 1 : 0.4);
+      } else if (item.id === "1" || item.id === "8") {
+        demoAreaEquiv += qty * 0.4 * factor;
+      }
+    }
   }
 
   let usedMaintenanceBuffer = false;
   if (lines.length === 0) {
-    const area = parseArea(answers.areaM2) ?? 0;
     const paint = ITEMS.find((i) => i.id === "17")!;
     const rate = paint.rates[rateCity];
-    const p25 = area * rate.p25 * MAINTENANCE_BUFFER_FACTOR * aCoeff;
-    const p75 = area * rate.p75 * MAINTENANCE_BUFFER_FACTOR * aCoeff;
+    const wallArea = area * WALL_TO_FLOOR_RATIO;
+    const p25 = wallArea * rate.p25 * MAINTENANCE_BUFFER_FACTOR * aCoeff;
+    const p75 = wallArea * rate.p75 * MAINTENANCE_BUFFER_FACTOR * aCoeff;
     lines.push({
       id: "17",
       group: "finish",
@@ -152,17 +206,51 @@ export function estimate(answers: Answers): EstimateResult {
       p75,
     });
     usedMaintenanceBuffer = true;
+  } else {
+    // Add site demolition + rubble haulage when demolition-bearing items are present
+    if (heavyDemoCount > 0 || lightDemoCount > 0) {
+      const demoRate = DEMOLITION_RATE[rateCity];
+      const rubbleRate = RUBBLE_TRIP_RATE[rateCity];
+      const trips = heavyDemoCount >= 3 ? 3 : heavyDemoCount >= 1 ? 2 : 1;
+      const demoP25 = (demoAreaEquiv * demoRate.p25 + trips * rubbleRate.p25) * aCoeff;
+      const demoP75 = (demoAreaEquiv * demoRate.p75 + trips * rubbleRate.p75) * aCoeff;
+      lines.push({
+        id: "demo_rubble",
+        group: "site_overhead",
+        label: `Phá dỡ & vận chuyển xà bần (~${trips} chuyến)`,
+        p25: demoP25,
+        p75: demoP75,
+      });
+    }
+
+    // Add transparent 12%–18% contingency & light site coordination on active repair scope
+    const subtotalP25 = lines.reduce((s, l) => s + l.p25, 0);
+    const subtotalP75 = lines.reduce((s, l) => s + l.p75, 0);
+    lines.push({
+      id: "contingency",
+      group: "site_overhead",
+      label: "Dự phòng phát sinh & điều phối (12–18%)",
+      p25: subtotalP25 * CONTINGENCY_RATE.p25,
+      p75: subtotalP75 * CONTINGENCY_RATE.p75,
+    });
   }
 
-  const mid = lines.reduce((s, l) => s + (l.p25 + l.p75) / 2, 0);
+  // Blended interval aggregation: preserves realistic ±20–35% renovation variance without RMS over-narrowing
+  const linearP25 = lines.reduce((s, l) => s + l.p25, 0);
+  const linearP75 = lines.reduce((s, l) => s + l.p75, 0);
+  const mid = (linearP25 + linearP75) / 2;
+  const linearHalf = (linearP75 - linearP25) / 2;
   const halfRms = Math.sqrt(
     lines.reduce((s, l) => {
       const half = (l.p75 - l.p25) / 2;
       return s + half * half;
     }, 0),
   );
-  let p25 = mid - halfRms;
-  let p75 = mid + halfRms;
+  const blendedHalf =
+    lines.length === 1 ? linearHalf : Math.min(linearHalf, Math.max(halfRms, linearHalf * 0.72));
+
+  let p25 = mid - blendedHalf;
+  let p75 = mid + blendedHalf;
   if (p25 < 0) p25 = 0;
 
   const ratioBeforeCap = p25 > 0 ? p75 / p25 : 0;
@@ -213,6 +301,7 @@ export function estimate(answers: Answers): EstimateResult {
     ratioBeforeCap,
     capped,
     citationUrl: CITATION[rateCity],
+    citations: CITATIONS[rateCity],
     confidence,
     flags: {
       structural,

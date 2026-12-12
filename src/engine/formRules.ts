@@ -99,11 +99,14 @@ export function parseFloor(raw: string): number | null {
   return n;
 }
 
-export function parseYear(raw: string): number | "empty" | null {
+export function parseYear(
+  raw: string,
+  referenceYear: number = new Date().getFullYear(),
+): number | "empty" | null {
   const t = raw.trim();
   if (t === "") return "empty";
   const n = Number(t);
-  if (!Number.isInteger(n) || n < 1950 || n > 2026) return null;
+  if (!Number.isInteger(n) || n < 1950 || n > referenceYear) return null;
   return n;
 }
 

@@ -1,0 +1,67 @@
+import "dotenv/config";
+import express from "express";
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
+import {
+  generateConsultation,
+  mapAiError,
+  validateConsultRequest,
+} from "./src/server/aiConsult";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PORT = Number(process.env.PORT) || 3000;
+const IS_PROD = process.env.NODE_ENV === "production";
+
+async function startServer() {
+  const app = express();
+  app.use(express.json({ limit: "64kb" }));
+
+  app.post("/api/ai-consult", async (req, res) => {
+    const validated = validateConsultRequest(req.body);
+    if (!validated.ok) {
+      res.status(400).json({ error: validated.error });
+      return;
+    }
+
+    try {
+      const advice = await generateConsultation(
+        validated.data,
+        process.env.GEMINI_API_KEY,
+        process.env.GEMINI_MODEL,
+      );
+      res.json({ advice });
+    } catch (err) {
+      console.error("[/api/ai-consult] error:", err);
+      const mapped = mapAiError(err);
+      res.status(mapped.status).json({ error: mapped.error });
+    }
+  });
+
+  if (!IS_PROD) {
+    const { createServer: createViteServer } = await import("vite");
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: "spa",
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, "dist");
+    app.use(express.static(distDir));
+    app.get("*", (_req, res) => {
+      const indexHtml = path.join(distDir, "index.html");
+      if (fs.existsSync(indexHtml)) {
+        res.sendFile(indexHtml);
+      } else {
+        res.status(404).send("Not found");
+      }
+    });
+  }
+
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`Server listening on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer();

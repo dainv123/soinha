@@ -1,17 +1,19 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { estimate, formatTrieu } from "./estimate.ts";
+import { estimate, formatTrieu, qtyFor, yearCoeff } from "./estimate.ts";
 import {
   answeredPct,
   contextReady,
   emptyAnswers,
   isCompleter,
   onHouseTypeChange,
+  parseYear,
   unansweredItemIds,
 } from "./formRules.ts";
 import { compareQuote, parseQuoteToVnd } from "./quoteCompare.ts";
 import { decodeShare, encodeShare, shareUrl } from "./share.ts";
 import { splitBeforeMoveIn } from "./situation.ts";
+import { DISTRICTS, districtLabel } from "../data/locations.ts";
 
 function baseHn() {
   return {
@@ -19,6 +21,16 @@ function baseHn() {
     districtId: "hn-cg",
     access: "easy" as const,
     areaM2: "72",
+    wcCount: "2",
+  };
+}
+
+function baseHcm() {
+  return {
+    city: "hcm" as const,
+    districtId: "hcm-bt",
+    access: "easy" as const,
+    areaM2: "60",
     wcCount: "2",
   };
 }
@@ -52,62 +64,107 @@ describe("formRules", () => {
   });
 });
 
-describe("estimate math & multipliers", () => {
-  it("calculates exact single-item paint heavy range in Hanoi", () => {
-    // 72 m² × (70k–130k) × 1.0 × 1.0 = 5,040,000 – 9,360,000 đ
+describe("calibrated physical quantities & estimate math", () => {
+  it("computes calibrated physical proxies for wall, crack, roof, WC, and door quantities", () => {
+    const a = onHouseTypeChange({ ...emptyAnswers(), ...baseHcm(), areaM2: "60", wcCount: "2" }, "townhouse");
+    assert.equal(qtyFor("17", a), 60 * 2.2); // wall_area
+    assert.equal(qtyFor("1", a), 21); // crack_area = max(10, 60 * 0.35)
+    assert.equal(qtyFor("8", a), 45); // roof_area = max(45, 60 * 0.5)
+    assert.equal(qtyFor("13", a), 24); // wc_plumbing = 2 * 12
+    assert.equal(qtyFor("4", a), 20); // wc_waterproof = 2 * 10
+    assert.equal(qtyFor("21", a), 2); // wc_set = 2
+    assert.equal(qtyFor("20", a), 3); // door_set = round(60 / 22)
+
+    // Small 30 m² townhouse uses full footprint for roof and min 10.5 m² for crack
+    const small = onHouseTypeChange({ ...emptyAnswers(), ...baseHcm(), areaM2: "30", wcCount: "1" }, "townhouse");
+    assert.equal(qtyFor("8", small), 30);
+    assert.equal(qtyFor("1", small), 10.5);
+    assert.equal(qtyFor("20", small), 2);
+  });
+
+  it("calculates calibrated paint heavy in Hanoi with wall_area (2.2x) and contingency overhead", () => {
+    // 72 m² floor => 158.4 m² wall × (70k–120k) = 11,088,000 – 19,008,000 đ
+    // No demolition trigger on paint, plus 12%–18% contingency
     let a = emptyAnswers();
     a = onHouseTypeChange({ ...a, ...baseHn() }, "townhouse");
     for (const id of unansweredItemIds(a)) a.severityByItemId[id] = "none";
     a.severityByItemId["17"] = "heavy";
     const r = estimate(a);
-    assert.equal(r.p25Vnd, 5_040_000);
-    assert.equal(r.p75Vnd, 9_360_000);
+
+    const paintLine = r.lines.find((l) => l.id === "17");
+    const contingencyLine = r.lines.find((l) => l.id === "contingency");
+    assert.ok(paintLine);
+    assert.ok(contingencyLine);
+    assert.equal(r.lines.some((l) => l.id === "demo_rubble"), false);
+    assert.equal(Math.round(paintLine.p25), 11_088_000);
+    assert.equal(Math.round(paintLine.p75), 19_008_000);
+    assert.equal(Math.round(contingencyLine.p25), Math.round(11_088_000 * 0.12));
+    assert.equal(Math.round(contingencyLine.p75), Math.round(19_008_000 * 0.18));
     assert.equal(r.usedMaintenanceBuffer, false);
     assert.equal(r.confidence, "high");
     assert.ok(r.citationUrl.startsWith("https://"));
   });
 
-  it("calculates light factor (0.4), WC qty (wcCount * 4), and structural heavy (1.35x p75)", () => {
-    // Item 1 (crack) heavy on 50m² HN:
-    // p25 = 50 * 350k * 1.0 = 17,500,000
-    // p75 = 50 * 450k * 1.0 * 1.35 = 30,375,000
+  it("adds demolition + rubble line and 1.35x structural p75 for heavy crack", () => {
+    // Item 1 heavy on 50m² HN => crack_area = 17.5 m²
+    // Line 1: p25 = 17.5 * 300k = 5,250,000; p75 = 17.5 * 425k * 1.35 = 10,040,625
     let a = emptyAnswers();
     a = onHouseTypeChange({ ...a, ...baseHn(), areaM2: "50", wcCount: "2" }, "townhouse");
     for (const id of unansweredItemIds(a)) a.severityByItemId[id] = "none";
     a.severityByItemId["1"] = "heavy";
     const r = estimate(a);
-    assert.equal(r.p25Vnd, 17_500_000);
-    assert.equal(r.p75Vnd, 30_375_000);
+
+    const crackLine = r.lines.find((l) => l.id === "1");
+    const demoLine = r.lines.find((l) => l.id === "demo_rubble");
+    assert.ok(crackLine);
+    assert.ok(demoLine);
+    assert.equal(Math.round(crackLine.p25), 5_250_000);
+    assert.equal(Math.round(crackLine.p75), 10_040_625);
+    assert.equal(demoLine.group, "site_overhead");
     assert.equal(r.flags.structural, true);
     assert.equal(r.confidence, "low");
 
-    // WC item 13 light with 3 WCs (3 * 4 = 12 m²) in HCMC (160k–240k):
-    // p25 = 12 * 160k * 0.4 = 768,000; p75 = 12 * 240k * 0.4 = 1,152,000
+    // WC item 13 light with 3 WCs (3 * 12 = 36 m²) in HCMC (87.5k–195k):
+    // Line 13: p25 = 36 * 87.5k * 0.4 = 1,260,000; p75 = 36 * 195k * 0.4 = 2,808,000
     let b = emptyAnswers();
     b = onHouseTypeChange(
-      { ...b, city: "hcm", districtId: "hcm-td", access: "easy", areaM2: "60", wcCount: "3" },
+      { ...b, ...baseHcm(), areaM2: "60", wcCount: "3" },
       "townhouse",
     );
     for (const id of unansweredItemIds(b)) b.severityByItemId[id] = "none";
     b.severityByItemId["13"] = "light";
     const rb = estimate(b);
-    assert.equal(rb.p25Vnd, 768_000);
-    assert.equal(rb.p75Vnd, 1_152_000);
+    const wcLine = rb.lines.find((l) => l.id === "13");
+    assert.ok(wcLine);
+    assert.equal(Math.round(wcLine.p25), 1_260_000);
+    assert.equal(Math.round(wcLine.p75), 2_808_000);
   });
 
-  it("uses RMS aggregation across multiple items accurately", () => {
-    // Line A (item 17 heavy, 50m² HN): 3.5M – 6.5M (mid 5.0M, half 1.5M)
-    // Line B (item 6 heavy, 50m² HN):  6.0M – 9.0M (mid 7.5M, half 1.5M)
-    // Combined mid = 12.5M, halfRms = sqrt(1.5^2 + 1.5^2) = 2.1213203435596424M
+  it("uses blended interval aggregation (not over-narrowing RMS) across multiple items", () => {
     let a = emptyAnswers();
     a = onHouseTypeChange({ ...a, ...baseHn(), areaM2: "50" }, "townhouse");
     for (const id of unansweredItemIds(a)) a.severityByItemId[id] = "none";
     a.severityByItemId["17"] = "heavy";
     a.severityByItemId["6"] = "heavy";
+    a.severityByItemId["9"] = "heavy";
+    a.severityByItemId["19"] = "heavy";
     const r = estimate(a);
-    const expectedHalf = Math.sqrt(1_500_000 ** 2 + 1_500_000 ** 2);
-    assert.equal(r.p25Vnd, Math.round(12_500_000 - expectedHalf));
-    assert.equal(r.p75Vnd, Math.round(12_500_000 + expectedHalf));
+
+    const linearP25 = r.lines.reduce((s, l) => s + l.p25, 0);
+    const linearP75 = r.lines.reduce((s, l) => s + l.p75, 0);
+    const mid = (linearP25 + linearP75) / 2;
+    const linearHalf = (linearP75 - linearP25) / 2;
+    const halfRms = Math.sqrt(
+      r.lines.reduce((s, l) => {
+        const half = (l.p75 - l.p25) / 2;
+        return s + half * half;
+      }, 0),
+    );
+    const expectedHalf = Math.min(linearHalf, Math.max(halfRms, linearHalf * 0.72));
+    assert.equal(r.p25Vnd, Math.round(mid - expectedHalf));
+    assert.equal(r.p75Vnd, Math.round(mid + expectedHalf));
+    // Verify blended half stays wider than pure RMS when 5+ lines are active
+    assert.ok(expectedHalf > halfRms);
   });
 
   it("applies access (+10% alley, +6% restricted), yearBuilt, and apartment floor >= 8 multipliers", () => {
@@ -117,18 +174,30 @@ describe("estimate math & multipliers", () => {
       "apartment",
     );
     for (const id of unansweredItemIds(base)) base.severityByItemId[id] = "none";
-    base.severityByItemId["17"] = "heavy"; // 7M – 13M
+    base.severityByItemId["17"] = "heavy"; // wall = 220 m² × 70k = 15.4M
 
     const rBase = estimate(base);
-    assert.equal(rBase.p25Vnd, 7_000_000);
+    const basePaint = rBase.lines.find((l) => l.id === "17")!;
+    assert.equal(Math.round(basePaint.p25), 15_400_000);
 
     // Restricted access (+6%)
     const rRestr = estimate({ ...base, access: "restricted" });
-    assert.equal(rRestr.p25Vnd, Math.round(7_000_000 * 1.06));
+    assert.equal(rRestr.p25Vnd, Math.round(rBase.p25Vnd * 1.06));
 
     // Alley access (+10%) + built 1975 (+12%) + apartment floor 10 (+4%)
     const rCombo = estimate({ ...base, access: "alley", yearBuilt: "1975", floorCount: "10" });
-    assert.equal(rCombo.p25Vnd, Math.round(7_000_000 * 1.1 * 1.12 * 1.04));
+    const comboPaint = rCombo.lines.find((l) => l.id === "17")!;
+    assert.equal(Math.round(comboPaint.p25), Math.round(15_400_000 * 1.1 * 1.12 * 1.04));
+  });
+
+  it("shifts house-age multiplier and valid year upper bound dynamically over time", () => {
+    // A 2018 house is 8 years old in 2026 (standard 1.0) and 12 years old in 2030 (+2%)
+    assert.equal(yearCoeff(2018, 2026), 1);
+    assert.equal(yearCoeff(2018, 2030), 1.02);
+    assert.equal(yearCoeff(1995, 2026), 1.06);
+    assert.equal(yearCoeff(1978, 2026), 1.12);
+    assert.equal(parseYear("2030", 2026), null);
+    assert.equal(parseYear("2030", 2030), 2030);
   });
 
   it("ignores stale roof severity on apartments", () => {
@@ -145,8 +214,9 @@ describe("estimate math & multipliers", () => {
     assert.equal(r.lines.some((l) => l.id === "8"), false);
   });
 
-  it("uses maintenance buffer when all OK", () => {
-    // 20 m² HN restricted (1.06): 20 * 70k * 0.15 * 1.06 = 222,600; 20 * 130k * 0.15 * 1.06 = 413,400
+  it("uses calibrated maintenance buffer (wall_area * 8%) without overhead when all OK", () => {
+    // 20 m² floor => 44 m² wall, HN restricted (1.06):
+    // p25 = 44 * 70k * 0.08 * 1.06 = 261,184; p75 = 44 * 120k * 0.08 * 1.06 = 447,744
     let a = emptyAnswers();
     a = onHouseTypeChange(
       { ...a, city: "hn", districtId: "hn-out", access: "restricted", areaM2: "20" },
@@ -155,10 +225,97 @@ describe("estimate math & multipliers", () => {
     for (const id of unansweredItemIds(a)) a.severityByItemId[id] = "none";
     const r = estimate(a);
     assert.equal(r.usedMaintenanceBuffer, true);
-    assert.equal(r.p25Vnd, 222_600);
-    assert.equal(r.p75Vnd, 413_400);
-    assert.equal(formatTrieu(r.p25Vnd), "0,2");
+    assert.equal(r.lines.some((l) => l.group === "site_overhead"), false);
+    assert.equal(r.p25Vnd, 261_184);
+    assert.equal(r.p75Vnd, 447_744);
+    assert.equal(formatTrieu(r.p25Vnd), "0,3");
     assert.equal(formatTrieu(r.p75Vnd), "0,4");
+  });
+});
+
+describe("calibrated real-world HN & HCMC renovation scenarios", () => {
+  it("Scenario 1: HCMC 60 m² mid-renovation (2 WC, easy access) lands inside 50–105 triệu benchmark", () => {
+    let a = emptyAnswers();
+    a = onHouseTypeChange({ ...a, ...baseHcm(), areaM2: "60", wcCount: "2" }, "townhouse");
+    for (const id of unansweredItemIds(a)) a.severityByItemId[id] = "none";
+    // Typical mid-renovation: heavy repaint, light damp/elec/plumbing/ceiling/tile/WC/doors
+    a.severityByItemId["17"] = "heavy";
+    a.severityByItemId["6"] = "light";
+    a.severityByItemId["9"] = "light";
+    a.severityByItemId["13"] = "light";
+    a.severityByItemId["18"] = "light";
+    a.severityByItemId["19"] = "light";
+    a.severityByItemId["4"] = "light";
+    a.severityByItemId["21"] = "light";
+    a.severityByItemId["20"] = "light";
+
+    const r = estimate(a);
+    assert.ok(r.lines.some((l) => l.id === "demo_rubble"));
+    assert.ok(r.lines.some((l) => l.id === "contingency"));
+    // Market calibration benchmark: ~50–105 triệu đồng
+    assert.ok(r.p25Vnd >= 42_000_000 && r.p25Vnd <= 65_000_000, `Unexpected p25: ${r.p25Vnd}`);
+    assert.ok(r.p75Vnd >= 78_000_000 && r.p75Vnd <= 115_000_000, `Unexpected p75: ${r.p75Vnd}`);
+    assert.ok(r.p75Vnd / r.p25Vnd >= 1.5 && r.p75Vnd / r.p25Vnd <= 2.4);
+  });
+
+  it("Scenario 2: Hanoi 72 m² older townhouse (2 WC, alley +10%, built 1990 +6%) heavy refurbishment", () => {
+    let a = emptyAnswers();
+    a = onHouseTypeChange(
+      { ...a, ...baseHn(), areaM2: "72", wcCount: "2", access: "alley", yearBuilt: "1990" },
+      "townhouse",
+    );
+    for (const id of unansweredItemIds(a)) a.severityByItemId[id] = "none";
+    a.severityByItemId["6"] = "heavy";
+    a.severityByItemId["8"] = "light";
+    a.severityByItemId["9"] = "heavy";
+    a.severityByItemId["14"] = "heavy";
+    a.severityByItemId["17"] = "heavy";
+    a.severityByItemId["19"] = "heavy";
+    a.severityByItemId["4"] = "heavy";
+    a.severityByItemId["21"] = "heavy";
+
+    const r = estimate(a);
+    // Substantial renovation of 72 m² alley townhouse should be roughly 90–190 triệu
+    assert.ok(r.p25Vnd >= 80_000_000 && r.p25Vnd <= 135_000_000, `Unexpected p25: ${r.p25Vnd}`);
+    assert.ok(r.p75Vnd >= 135_000_000 && r.p75Vnd <= 220_000_000, `Unexpected p75: ${r.p75Vnd}`);
+    assert.equal(r.location.accessFactor, 1.1);
+  });
+
+  it("Scenario 3: HCMC 65 m² apartment (floor 12 +4%, restricted +6%, light cosmetic refresh)", () => {
+    let a = emptyAnswers();
+    a = onHouseTypeChange(
+      {
+        ...a,
+        ...baseHcm(),
+        areaM2: "65",
+        wcCount: "2",
+        access: "restricted",
+        floorCount: "12",
+      },
+      "apartment",
+    );
+    for (const id of unansweredItemIds(a)) a.severityByItemId[id] = "none";
+    a.severityByItemId["17"] = "light"; // light repaint
+    a.severityByItemId["18"] = "light"; // light ceiling touch-up
+    a.severityByItemId["21"] = "light"; // light WC fixtures
+
+    const r = estimate(a);
+    assert.equal(r.lines.some((l) => l.id === "8"), false);
+    assert.equal(r.citations.length, 3);
+    assert.equal(r.citations.some((c) => c.url.includes("ngoinhahoanhao.vn")), true);
+    assert.equal(r.citations.some((c) => c.url.includes("xaydunglenguyen.com")), true);
+    assert.equal(r.citations.some((c) => c.url.includes("minhduy.vn")), false);
+    // Light cosmetic apartment refresh should sit around 15–45 triệu
+    assert.ok(r.p25Vnd >= 12_000_000 && r.p25Vnd <= 28_000_000, `Unexpected p25: ${r.p25Vnd}`);
+    assert.ok(r.p75Vnd >= 24_000_000 && r.p75Vnd <= 50_000_000, `Unexpected p75: ${r.p75Vnd}`);
+
+    // Verify Hanoi citations match the 5 verified live sources
+    const hnEst = estimate(
+      onHouseTypeChange({ ...emptyAnswers(), ...baseHn() }, "townhouse"),
+    );
+    assert.equal(hnEst.citations.length, 5);
+    assert.equal(hnEst.citations.some((c) => c.url.includes("xaydunghaiphat.com")), true);
+    assert.equal(hnEst.citations.some((c) => c.url.includes("krongpa.com")), true);
   });
 });
 
@@ -219,7 +376,7 @@ describe("share & situation", () => {
     assert.ok(url?.includes("?q="));
   });
 
-  it("splits heavy/structural items before cosmetic defer items", () => {
+  it("splits heavy/structural items before cosmetic defer items and excludes site_overhead", () => {
     let a = emptyAnswers();
     a = onHouseTypeChange({ ...a, ...baseHn(), purpose: "live" }, "townhouse");
     for (const id of unansweredItemIds(a)) a.severityByItemId[id] = "none";
@@ -229,5 +386,16 @@ describe("share & situation", () => {
     const { before, defer } = splitBeforeMoveIn(r, a);
     assert.equal(before.some((l) => l.id === "1"), true);
     assert.equal(defer.some((l) => l.id === "17"), true);
+    assert.equal(before.some((l) => l.group === "site_overhead"), false);
+    assert.equal(defer.some((l) => l.group === "site_overhead"), false);
+  });
+
+  it("supports full HN/HCM districts and legacy shared district IDs", () => {
+    assert.ok(DISTRICTS.hn.length >= 18);
+    assert.ok(DISTRICTS.hcm.length >= 20);
+    assert.equal(districtLabel("hn", "hn-nam-tu-liem"), "Quận Nam Từ Liêm");
+    assert.equal(districtLabel("hcm", "hcm-tan-phu"), "Quận Tân Phú");
+    assert.equal(districtLabel("hn", "hn-cg"), "Cầu Giấy / Đống Đa / Thanh Xuân");
+    assert.equal(districtLabel("hcm", "hcm-bt"), "Bình Thạnh / Gò Vấp / Tân Bình");
   });
 });

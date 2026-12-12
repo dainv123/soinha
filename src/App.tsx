@@ -268,7 +268,6 @@ export default function App() {
             onContinue={() => {
               setContextAttempted(true);
               if (!contextReady(answers)) {
-                document.getElementById("city-group")?.focus();
                 return;
               }
               setGroupIndex(0);

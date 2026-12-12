@@ -1,12 +1,7 @@
 import { useMemo, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, CheckCheck, ChevronDown, ChevronUp, ShieldAlert } from "lucide-react";
-import {
-  GROUP_DESCRIPTION,
-  GROUP_LABEL,
-  type ItemId,
-  type Severity,
-} from "../data/catalog";
-import { GUIDE_INTRO, SEVERITY_GUIDE } from "../data/severityGuide";
+import { ArrowLeft, ArrowRight, Check, CheckCheck, HelpCircle, ShieldAlert } from "lucide-react";
+import { GROUP_LABEL, type ItemId, type Severity } from "../data/catalog";
+import { SEVERITY_GUIDE } from "../data/severityGuide";
 import { ItemIcon } from "../components/ItemIcon";
 import { answeredPct, groupsFor, type Answers } from "../engine/formRules";
 import { estimate, formatTrieu } from "../engine/estimate";
@@ -16,41 +11,55 @@ import { track } from "../analytics/track";
 const SEV: {
   id: Exclude<Severity, "na">;
   label: string;
-  hint: string;
   activeClass: string;
 }[] = [
   {
     id: "none",
     label: "Ổn",
-    hint: "Không thấy vấn đề",
     activeClass: "border-[#0E4D45] bg-[#EAF3F1] text-[#0E4D45] font-semibold",
   },
   {
     id: "light",
     label: "Nhẹ",
-    hint: "Sửa nhỏ / thẩm mỹ",
     activeClass: "border-[#B45309] bg-[#FFFBEB] text-[#92400E] font-semibold",
   },
   {
     id: "heavy",
     label: "Nặng",
-    hint: "Có thể tốn kém",
     activeClass: "border-[#B91C1C] bg-[#FEF2F2] text-[#991B1B] font-semibold",
   },
   {
     id: "skip",
     label: "Chưa rõ",
-    hint: "Chưa kiểm tra được",
     activeClass: "border-[#475569] bg-[#F1F5F9] text-[#1E293B] font-semibold",
   },
 ];
 
-const LEVEL_COPY: Record<"none" | "light" | "heavy" | "skip", string> = {
-  none: "Ổn",
-  light: "Nhẹ",
-  heavy: "Nặng",
-  skip: "Chưa rõ",
-};
+const GUIDE_CARDS: {
+  id: "none" | "light" | "heavy";
+  label: string;
+  titleTone: string;
+  activeBorder: string;
+}[] = [
+  {
+    id: "none",
+    label: "Ổn",
+    titleTone: "text-[#0E4D45]",
+    activeBorder: "border-[#0E4D45] bg-[#EAF3F1]/60",
+  },
+  {
+    id: "light",
+    label: "Nhẹ",
+    titleTone: "text-[#B45309]",
+    activeBorder: "border-[#B45309] bg-[#FFFBEB]",
+  },
+  {
+    id: "heavy",
+    label: "Nặng",
+    titleTone: "text-[#B91C1C]",
+    activeBorder: "border-[#B91C1C] bg-[#FEF2F2]",
+  },
+];
 
 function isItemDone(sev: Severity | undefined): boolean {
   return sev === "none" || sev === "light" || sev === "heavy" || sev === "skip";
@@ -160,7 +169,7 @@ export function InspectPage({
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 pb-28 lg:pb-14">
-      {/* Breadcrumb + Mobile Progress */}
+      {/* Breadcrumb + Progress */}
       <div className="mb-6 lg:mb-8">
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-2 text-xs sm:text-sm text-[#4A5560]">
@@ -174,19 +183,19 @@ export function InspectPage({
             </button>
             <span aria-hidden="true">/</span>
             <span className="font-medium text-[#0E4D45]">
-              Bước 2 trên 2 · Nhóm {groupIndex + 1}/{groups.length}
+              Bước 2/2 · Nhóm {groupIndex + 1}/{groups.length}
             </span>
           </div>
           <span
             aria-live="polite"
             className="font-mono text-xs sm:text-sm font-semibold text-[#0E4D45] tabular-nums"
           >
-            {pct}% hoàn thành
+            {pct}%
           </span>
         </div>
 
         <div
-          className="mt-3 h-1.5 w-full rounded-full bg-[#E2E6EA] overflow-hidden"
+          className="mt-2.5 h-1.5 w-full rounded-full bg-[#E2E6EA] overflow-hidden"
           role="progressbar"
           aria-valuemin={0}
           aria-valuemax={100}
@@ -200,7 +209,7 @@ export function InspectPage({
         </div>
 
         {/* Mobile Group Switcher */}
-        <div className="mt-4 flex lg:hidden items-center gap-1.5 overflow-x-auto pb-1">
+        <div className="mt-3.5 flex lg:hidden items-center gap-1.5 overflow-x-auto pb-1">
           {groups.map((grp, idx) => {
             const done = grp.items.filter((i) => isItemDone(answers.severityByItemId[i.id])).length;
             const active = idx === groupIndex;
@@ -233,18 +242,18 @@ export function InspectPage({
         <aside className="hidden lg:block lg:col-span-4 space-y-5 sticky top-20">
           <div className="bg-white rounded-xl border border-[#E2E6EA] p-5 space-y-4">
             <div>
-              <p className="text-xs font-semibold text-[#687582]">Hồ sơ đang chấm</p>
-              <p className="text-sm font-semibold text-[#11181C] mt-1 truncate">
+              <p className="text-sm font-semibold text-[#11181C] truncate">
                 {answers.note.trim() ||
                   `${answers.houseType === "apartment" ? "Chung cư" : "Nhà phố"} · ${cityLabel(answers.city)}`}
               </p>
-              <p className="text-xs text-[#4A5560] mt-0.5">
+              <p className="text-xs text-[#687582] mt-0.5">
                 {districtLabel(answers.city, answers.districtId) || cityLabel(answers.city)} ·{" "}
-                <span className="font-mono tabular-nums">{answers.areaM2} m²</span>
+                <span className="font-mono tabular-nums">{answers.areaM2} m²</span> ·{" "}
+                <span className="font-mono tabular-nums">{answers.wcCount || "1"} WC</span>
               </p>
             </div>
 
-            <div className="pt-3 border-t border-[#E2E6EA] space-y-1.5">
+            <div className="pt-3 border-t border-[#E2E6EA] space-y-1">
               {groups.map((grp, idx) => {
                 const done = grp.items.filter((i) =>
                   isItemDone(answers.severityByItemId[i.id]),
@@ -259,7 +268,7 @@ export function InspectPage({
                       setOpenGuideId(null);
                       onGroupIndex(idx);
                     }}
-                    className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-lg text-left transition-colors cursor-pointer flex items-center justify-between gap-3 ${
+                    className={`w-full min-h-[42px] px-3 py-2 rounded-lg text-left transition-colors cursor-pointer flex items-center justify-between gap-3 ${
                       active
                         ? "bg-[#EAF3F1] text-[#0E4D45] font-semibold"
                         : "hover:bg-[#F7F8F9] text-[#4A5560]"
@@ -288,9 +297,8 @@ export function InspectPage({
             </div>
           </div>
 
-          {/* Live Findings Summary */}
-          <div className="bg-white rounded-xl border border-[#E2E6EA] p-5 space-y-4">
-            <p className="text-xs font-semibold text-[#687582]">Tổng hợp hiện trạng đã chấm</p>
+          {/* Compact Live Findings Summary */}
+          <div className="bg-white rounded-xl border border-[#E2E6EA] p-5 space-y-3.5">
             <div className="grid grid-cols-4 gap-2 text-center">
               <div className="rounded-lg bg-[#F7F8F9] py-2 px-1">
                 <p className="font-mono text-base font-semibold text-[#0E4D45] tabular-nums">
@@ -318,45 +326,38 @@ export function InspectPage({
               </div>
             </div>
 
-            {liveStats.preview ? (
-              <div className="pt-3 border-t border-[#E2E6EA]">
-                <p className="text-xs text-[#687582]">Tạm tính theo các mục đã chọn</p>
-                <p className="font-mono text-lg font-semibold text-[#11181C] tabular-nums mt-0.5">
-                  {formatTrieu(liveStats.preview.p25Vnd)} – {formatTrieu(liveStats.preview.p75Vnd)} triệu đ
-                </p>
-              </div>
-            ) : (
-              <p className="text-xs text-[#687582] pt-3 border-t border-[#E2E6EA]">
-                Chọn mức Nhẹ hoặc Nặng ở các hạng mục có dấu hiệu hư hỏng để xem tạm tính chi phí.
-              </p>
-            )}
+            <div className="pt-3 border-t border-[#E2E6EA] flex items-baseline justify-between gap-2">
+              <span className="text-xs text-[#687582]">Tạm tính</span>
+              <span className="font-mono text-base font-semibold text-[#11181C] tabular-nums">
+                {liveStats.preview
+                  ? `${formatTrieu(liveStats.preview.p25Vnd)} – ${formatTrieu(liveStats.preview.p75Vnd)} tr`
+                  : "—"}
+              </span>
+            </div>
           </div>
         </aside>
 
         {/* Right Checklist Column */}
-        <div className="lg:col-span-8 space-y-5">
+        <div className="lg:col-span-8">
           <div className="bg-white rounded-xl border border-[#E2E6EA] overflow-hidden">
-            {/* Group Header */}
-            <div className="px-5 sm:px-7 py-5 border-b border-[#E2E6EA] flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+            {/* Compact Group Header */}
+            <div className="px-5 sm:px-7 py-5 border-b border-[#E2E6EA] flex items-center justify-between gap-4">
               <div>
                 <p className="text-xs font-medium text-[#687582]">
-                  Nhóm {groupIndex + 1} trên {groups.length} · Đã chọn {currentDone}/{current.items.length} mục
+                  Nhóm {groupIndex + 1}/{groups.length} · {currentDone}/{current.items.length} mục
                 </p>
-                <h1 className="mt-1 font-display text-2xl font-semibold text-[#11181C]">
+                <h1 className="mt-0.5 font-display text-xl sm:text-2xl font-semibold text-[#11181C]">
                   {GROUP_LABEL[current.g]}
                 </h1>
-                <p className="mt-1.5 text-sm text-[#4A5560] leading-relaxed">
-                  {GROUP_DESCRIPTION[current.g]}
-                </p>
               </div>
 
               <button
                 type="button"
                 onClick={markGroupNone}
-                className="min-h-[40px] px-3.5 rounded-lg border border-[#CBD2D9] bg-white hover:bg-[#F7F8F9] text-xs sm:text-sm font-medium text-[#11181C] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer self-start"
+                className="min-h-[40px] px-3.5 rounded-lg border border-[#CBD2D9] bg-white hover:bg-[#F7F8F9] text-xs sm:text-sm font-medium text-[#11181C] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
               >
                 <CheckCheck className="w-4 h-4 text-[#0E4D45]" />
-                <span>Đánh dấu cả nhóm: Ổn</span>
+                <span>Cả nhóm: Ổn</span>
               </button>
             </div>
 
@@ -368,79 +369,82 @@ export function InspectPage({
                 const open = openGuideId === item.id;
 
                 return (
-                  <div key={item.id} className="px-5 sm:px-7 py-5 sm:py-6 space-y-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-start gap-3.5 min-w-0">
+                  <div key={item.id} className="px-5 sm:px-7 py-5 space-y-3.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
                         <ItemIcon id={item.id} severity={sev} />
-                        <div className="min-w-0">
-                          <h2
-                            id={`item-${item.id}`}
-                            className="font-sans text-base font-semibold text-[#11181C] leading-snug"
-                          >
-                            {item.label}
-                          </h2>
-                          <button
-                            type="button"
-                            aria-expanded={open}
-                            aria-controls={`guide-${item.id}`}
-                            onClick={() => toggleGuide(item.id)}
-                            className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-[#0E4D45] hover:text-[#0A3A34] cursor-pointer"
-                          >
-                            <span>{open ? "Ẩn hướng dẫn cách chấm" : "Xem cách chấm Ổn / Nhẹ / Nặng"}</span>
-                            {open ? (
-                              <ChevronUp className="w-3.5 h-3.5" />
-                            ) : (
-                              <ChevronDown className="w-3.5 h-3.5" />
-                            )}
-                          </button>
-                        </div>
+                        <h2
+                          id={`item-${item.id}`}
+                          className="font-sans text-base font-semibold text-[#11181C] leading-snug"
+                        >
+                          {item.label}
+                        </h2>
                       </div>
+
+                      <button
+                        type="button"
+                        aria-expanded={open}
+                        aria-controls={`guide-${item.id}`}
+                        onClick={() => toggleGuide(item.id)}
+                        className={`min-h-[34px] px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                          open
+                            ? "bg-[#EAF3F1] text-[#0E4D45]"
+                            : "text-[#687582] hover:text-[#0E4D45] hover:bg-[#F7F8F9]"
+                        }`}
+                      >
+                        <HelpCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>{open ? "Đóng" : "Cách chấm"}</span>
+                      </button>
                     </div>
 
-                    {/* Expandable Severity Guide */}
+                    {/* 3-Column Clickable Cue Cards Guide */}
                     {open ? (
                       <div
                         id={`guide-${item.id}`}
                         role="region"
                         aria-label={`Cách chấm: ${item.label}`}
-                        className="rounded-lg bg-[#F7F8F9] border border-[#E2E6EA] p-4 space-y-3 text-sm"
+                        className="rounded-lg bg-[#F7F8F9] border border-[#E2E6EA] p-3.5 space-y-3"
                       >
-                        <p className="text-xs text-[#4A5560]">{GUIDE_INTRO}</p>
-                        <dl className="space-y-2">
-                          {(["none", "light", "heavy", "skip"] as const).map((level) => (
-                            <div
-                              key={level}
-                              className="grid grid-cols-1 sm:grid-cols-[76px_1fr] gap-0.5 sm:gap-3 text-xs sm:text-sm"
-                            >
-                              <dt
-                                className={`font-semibold ${
-                                  level === "heavy"
-                                    ? "text-[#B91C1C]"
-                                    : level === "light"
-                                      ? "text-[#B45309]"
-                                      : level === "none"
-                                        ? "text-[#0E4D45]"
-                                        : "text-[#475569]"
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          {GUIDE_CARDS.map((card) => {
+                            const selected = sev === card.id;
+                            return (
+                              <button
+                                key={card.id}
+                                type="button"
+                                onClick={() => {
+                                  setSev(item.id, card.id);
+                                  setOpenGuideId(null);
+                                }}
+                                className={`p-3 rounded-lg border text-left transition-colors cursor-pointer flex flex-col gap-1 ${
+                                  selected
+                                    ? card.activeBorder
+                                    : "border-[#E2E6EA] bg-white hover:border-[#CBD2D9]"
                                 }`}
                               >
-                                {LEVEL_COPY[level]}
-                              </dt>
-                              <dd className="text-[#4A5560] leading-relaxed">{guide[level]}</dd>
-                            </div>
-                          ))}
-                        </dl>
-                        <div className="pt-2.5 border-t border-[#E2E6EA] flex items-start gap-2 text-xs text-[#92400E]">
-                          <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-[#B45309]" />
+                                <span className={`text-xs font-semibold ${card.titleTone}`}>
+                                  {card.label}
+                                </span>
+                                <span className="text-xs text-[#4A5560] leading-relaxed">
+                                  {guide[card.id]}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div className="flex items-start gap-2 text-xs text-[#92400E]">
+                          <ShieldAlert className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#B45309]" />
                           <span>{guide.proCheck}</span>
                         </div>
                       </div>
                     ) : null}
 
-                    {/* 4-Choice Severity Selector */}
+                    {/* Clean Single-Line 4-Choice Severity Selector */}
                     <div
                       role="group"
                       aria-labelledby={`item-${item.id}`}
-                      className="grid grid-cols-2 sm:grid-cols-4 gap-2.5"
+                      className="grid grid-cols-2 sm:grid-cols-4 gap-2"
                     >
                       {SEV.map((opt) => {
                         const active = sev === opt.id;
@@ -449,18 +453,14 @@ export function InspectPage({
                             key={opt.id}
                             type="button"
                             aria-pressed={active}
-                            aria-label={`${opt.label}: ${opt.hint}`}
                             onClick={() => setSev(item.id, opt.id)}
-                            className={`min-h-[48px] px-3 py-2 rounded-lg border text-left sm:text-center transition-colors cursor-pointer active:scale-[0.98] flex flex-col justify-center ${
+                            className={`min-h-[44px] px-3 rounded-lg border text-sm text-center whitespace-nowrap transition-colors cursor-pointer active:scale-[0.98] ${
                               active
                                 ? opt.activeClass
                                 : "border-[#E2E6EA] bg-white text-[#11181C] hover:border-[#CBD2D9] hover:bg-[#F7F8F9]"
                             }`}
                           >
-                            <span className="text-sm leading-tight whitespace-nowrap">{opt.label}</span>
-                            <span className="text-[11px] font-normal text-[#687582] mt-0.5 leading-tight hidden sm:block truncate">
-                              {opt.hint}
-                            </span>
+                            {opt.label}
                           </button>
                         );
                       })}
@@ -470,21 +470,21 @@ export function InspectPage({
               })}
             </div>
 
-            {/* Desktop Footer Bar inside card */}
-            <div className="hidden lg:flex items-center justify-between gap-4 px-7 py-5 bg-[#F7F8F9] border-t border-[#E2E6EA]">
+            {/* Desktop Footer Bar */}
+            <div className="hidden lg:flex items-center justify-between gap-4 px-7 py-4 bg-[#F7F8F9] border-t border-[#E2E6EA]">
               <button
                 type="button"
                 onClick={goPrev}
                 className="min-h-[44px] px-4 rounded-lg border border-[#CBD2D9] bg-white hover:bg-[#F1F4F6] text-sm font-medium text-[#11181C] inline-flex items-center gap-2 transition-colors cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
-                <span>{groupIndex === 0 ? "Quay lại thông tin căn" : "Nhóm trước"}</span>
+                <span>{groupIndex === 0 ? "Thông tin căn" : "Nhóm trước"}</span>
               </button>
 
               <div className="flex items-center gap-4">
                 {!currentComplete ? (
                   <p className="text-xs text-[#687582]">
-                    Chọn hết {current.items.length} mục (hoặc chọn “Chưa rõ”) để đi tiếp.
+                    Còn {current.items.length - currentDone} mục chưa chọn
                   </p>
                 ) : null}
                 <button
@@ -493,7 +493,7 @@ export function InspectPage({
                   onClick={goNext}
                   className="min-h-[44px] px-6 rounded-lg bg-[#0E4D45] hover:bg-[#0A3A34] disabled:bg-[#9FB7B3] disabled:cursor-not-allowed text-white text-sm font-medium inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
                 >
-                  <span>{groupIndex < groups.length - 1 ? "Nhóm tiếp theo" : "Xem khoảng chi phí"}</span>
+                  <span>{groupIndex < groups.length - 1 ? "Nhóm tiếp theo" : "Xem kết quả"}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </div>
@@ -502,7 +502,7 @@ export function InspectPage({
         </div>
       </div>
 
-      {/* Compact Mobile Bottom Sticky Bar (<= 68px, well within 15% mobile cap) */}
+      {/* Compact Mobile Bottom Sticky Bar */}
       <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#E2E6EA] px-4 py-2.5">
         <div className="flex items-center gap-3 max-w-xl mx-auto">
           <button
@@ -523,8 +523,8 @@ export function InspectPage({
               {currentComplete
                 ? groupIndex < groups.length - 1
                   ? "Tiếp nhóm"
-                  : "Xem khoảng tiền"
-                : `Còn ${current.items.length - currentDone} mục chưa chọn`}
+                  : "Xem kết quả"
+                : `Còn ${current.items.length - currentDone} mục`}
             </span>
             {currentComplete ? <ArrowRight className="w-4 h-4" /> : null}
           </button>
