@@ -1,0 +1,25 @@
+# Ước tính sửa nhà (Soinha)
+
+> Công cụ miễn phí giúp người mua nhà cũ tại Hà Nội và TP.HCM kiểm tra nhanh 12 hạng mục hiện trạng, ước tính khoảng chi phí sửa chữa tham khảo (P25–P75), so sánh báo giá thợ và chia sẻ kết quả trước khi đặt cọc.
+
+## Đối tượng sử dụng
+- Người chuẩn bị mua nhà phố, nhà thổ cư hoặc căn hộ chung cư cũ tại Hà Nội và TP.HCM.
+- Cần con số tham khảo khách quan trong 3–6 phút ngay lúc đi xem nhà (hoạt động cả khi offline, không yêu cầu tài khoản, không thu thập SĐT/email).
+
+## Quy trình 3 bước
+1. **Thông tin căn nhà**: Chọn thành phố (Hà Nội hoặc TP.HCM), quận/khu vực, điều kiện tiếp cận thi công, loại nhà (nhà phố hoặc chung cư), diện tích sử dụng (m²), tuỳ chọn số WC, số tầng, năm xây và hoàn cảnh mua (mục đích, ngân sách, thời điểm dọn vào, thế thương lượng).
+2. **Kiểm tra nhanh 4 nhóm hiện trạng (12 hạng mục)**:
+   - Kết cấu & thấm: Nứt chéo / nghiêng / sàn võng; Trần loang / chân tường ẩm; Mái dột / sân thượng thấm (ẩn với chung cư).
+   - Điện & nước: Tủ điện / aptomat / ổ cắm; Áp lực nước yếu; Thoát nước chậm / nghi rò.
+   - Hoàn thiện: Sơn bong / tường xấu; Trần ố / võng (thẩm mỹ); Gạch / sàn bong.
+   - Bếp & WC: Cửa mối / hỏng; Thấm WC xuống dưới; Thiết bị WC / bếp hỏng.
+3. **Báo cáo khoảng chi phí & đối chiếu báo giá thợ**:
+   - Hiển thị khoảng chi phí P25–P75 (triệu đồng) theo đơn giá sửa chữa công bố tại Hà Nội / TP.HCM.
+   - Điều chỉnh theo điều kiện tiếp cận: hẻm hẹp / khó xe (+10%), hạn chế giờ xe / nội quy chung cư (+6%), năm xây nhà cũ và tầng cao chung cư.
+   - Phân tách hạng mục cần làm trước khi dọn vào và hạng mục có thể hoãn.
+   - So sánh trực tiếp báo giá thợ trên thanh khoảng trực quan và tạo câu hỏi kiểm tra phát sinh.
+   - Chia sẻ kết quả qua đường dẫn URL tự mã hóa (`?q=...`) và lưu nhiều căn ngay trên thiết bị.
+
+## Phạm vi & miễn trừ trách nhiệm
+- Mọi con số là **khoảng ước tính tham khảo**, không phải báo giá thi công trọn gói và chưa bao gồm nội thất cao cấp hoặc phá dỡ xây mới nếu không đánh dấu.
+- Công cụ **không thay thế** khảo sát thực tế của thợ/kỹ sư kết cấu và **không thay thế** kiểm tra pháp lý, sổ gốc, quy hoạch hay tư vấn luật sư trước khi đặt cọc.

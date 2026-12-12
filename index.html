@@ -3,18 +3,156 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Ước tính sửa nhà — Khoảng chi phí trước khi đặt cọc</title>
+
+    <!-- Primary SEO Metadata -->
+    <title>Ước tính sửa nhà – Dự toán chi phí trước khi đặt cọc</title>
     <meta
       name="description"
-      content="Công cụ kiểm tra nhanh hiện trạng và ước tính khoảng chi phí sửa chữa nhà cũ tại Hà Nội và TP.HCM trước khi đặt cọc."
+      content="Chấm nhanh 12 hạng mục hiện trạng nhà cũ tại Hà Nội và TP.HCM, nhận khoảng chi phí sửa chữa tham khảo, so báo giá thợ và chia sẻ trước khi đặt cọc."
     />
-    <meta property="og:title" content="Ước tính sửa nhà — Khoảng chi phí trước khi đặt cọc" />
+    <meta
+      name="keywords"
+      content="ước tính sửa nhà, dự toán sửa nhà cũ, chi phí cải tạo nhà Hà Nội, chi phí sửa nhà TP.HCM, checklist xem nhà cũ, so sánh báo giá thợ sửa nhà"
+    />
+    <meta name="author" content="Ước tính sửa nhà" />
+    <meta
+      name="robots"
+      content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
+    />
+    <meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1" />
+    <meta name="theme-color" content="#0E4D45" />
+
+    <!-- Favicon & App Manifest -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/favicon.svg" />
+    <link rel="manifest" href="/site.webmanifest" />
+
+    <!-- AI SEO / GEO Discovery -->
+    <link rel="alternate" type="text/plain" href="/llms.txt" title="LLMs.txt — Tóm tắt cho công cụ tìm kiếm AI" />
+
+    <!-- OpenGraph Social Cards -->
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="vi_VN" />
+    <meta property="og:site_name" content="Ước tính sửa nhà" />
+    <meta property="og:title" content="Ước tính sửa nhà – Dự toán chi phí trước khi đặt cọc" />
     <meta
       property="og:description"
-      content="Checklist 12 hạng mục hiện trạng, khoảng chi phí tham khảo theo đơn giá Hà Nội & TP.HCM, so sánh báo giá thợ và chia sẻ nhanh."
+      content="Chấm nhanh 12 hạng mục hiện trạng nhà cũ tại Hà Nội & TP.HCM, nhận khoảng chi phí sửa chữa tham khảo, so báo giá thợ và chia sẻ link qua Zalo."
     />
-    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/src/assets/images/hero_vietnam_renovation_1797070077456.jpg" />
+    <meta property="og:image:alt" content="Không gian nhà phố Việt Nam cải tạo hiện đại với bản vẽ mặt bằng và thước đo" />
+
+    <!-- Twitter / X Cards -->
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Ước tính sửa nhà – Dự toán chi phí trước khi đặt cọc" />
+    <meta
+      name="twitter:description"
+      content="Checklist 12 hạng mục hiện trạng nhà cũ tại Hà Nội & TP.HCM, khoảng chi phí sửa chữa tham khảo và công cụ đối chiếu báo giá thợ."
+    />
+    <meta name="twitter:image" content="/src/assets/images/hero_vietnam_renovation_1797070077456.jpg" />
+    <meta name="twitter:image:alt" content="Ước tính chi phí sửa nhà cũ tại Hà Nội và TP.HCM" />
+
+    <!-- Schema.org Structured Data (SEO & AI Answer Engines) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebApplication",
+            "name": "Ước tính sửa nhà",
+            "alternateName": "Soinha — Dự toán chi phí sửa nhà cũ",
+            "applicationCategory": "FinanceApplication",
+            "operatingSystem": "All",
+            "inLanguage": "vi",
+            "isAccessibleForFree": true,
+            "description": "Công cụ kiểm tra nhanh 12 hạng mục hiện trạng và ước tính khoảng chi phí sửa chữa nhà phố, chung cư cũ tại Hà Nội và TP.HCM trước khi đặt cọc.",
+            "areaServed": [
+              { "@type": "City", "name": "Hà Nội" },
+              { "@type": "City", "name": "Thành phố Hồ Chí Minh" }
+            ],
+            "featureList": [
+              "Checklist 12 hạng mục hiện trạng chia 4 nhóm: Kết cấu & thấm, Điện & nước, Hoàn thiện, Bếp & WC",
+              "Ước tính khoảng chi phí P25–P75 theo đơn giá tham khảo Hà Nội và TP.HCM",
+              "Điều chỉnh hệ số theo điều kiện tiếp cận hẻm nhỏ, hạn chế giờ xe, năm xây và số tầng",
+              "Công cụ so sánh trực tiếp với báo giá thợ và gợi ý câu hỏi tránh phát sinh",
+              "Chia sẻ link kết quả qua Zalo và lưu nhiều căn trên thiết bị"
+            ],
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "VND"
+            }
+          },
+          {
+            "@type": "HowTo",
+            "name": "Cách ước tính chi phí sửa nhà cũ trước khi đặt cọc",
+            "description": "Quy trình 3 bước kiểm tra hiện trạng và tính khoảng chi phí cải tạo nhà cũ trong 3–6 phút.",
+            "totalTime": "PT5M",
+            "inLanguage": "vi",
+            "step": [
+              {
+                "@type": "HowToStep",
+                "position": 1,
+                "name": "Nhập thông tin căn nhà và điều kiện tiếp cận",
+                "text": "Chọn thành phố (Hà Nội hoặc TP.HCM), quận/khu vực, điều kiện vận chuyển vật tư, loại nhà và diện tích sử dụng ước tính."
+              },
+              {
+                "@type": "HowToStep",
+                "position": 2,
+                "name": "Chấm nhanh 4 nhóm hiện trạng thực tế",
+                "text": "Đánh giá từng hạng mục theo 4 mức Ổn, Nhẹ, Nặng hoặc Chưa rõ dựa trên hướng dẫn quan sát trực quan."
+              },
+              {
+                "@type": "HowToStep",
+                "position": 3,
+                "name": "Xem khoảng chi phí và đối chiếu báo giá thợ",
+                "text": "Nhận khoảng chi phí P25–P75, thứ tự ưu tiên trước khi dọn vào, so sánh báo giá thợ và sao chép link gửi người thân hoặc môi giới."
+              }
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "inLanguage": "vi",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Chi phí sửa nhà cũ tại Hà Nội và TP.HCM được ước tính như thế nào?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Công cụ nhân diện tích sử dụng hoặc số phòng WC với bảng đơn giá cải tạo tham khảo tại Hà Nội hoặc TP.HCM theo mức độ Nhẹ (hệ số 0,4) và Nặng (hệ số 1,0), sau đó điều chỉnh theo điều kiện tiếp cận, năm xây và tổng hợp thành khoảng chi phí P25–P75."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Nhà trong hẻm nhỏ hoặc chung cư hạn chế giờ thi công tăng chi phí bao nhiêu?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Theo mức tham khảo trên công cụ, nhà hẻm hẹp phải trung chuyển vật tư và xà bần được ước tăng khoảng 10% (×1,1); khu vực trung tâm hoặc chung cư hạn chế giờ xe và nội quy thi công được ước tăng khoảng 6% (×1,06)."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Nên kiểm tra những hạng mục nào trước khi đặt cọc mua nhà cũ?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Cần kiểm tra 4 nhóm trọng yếu: Kết cấu và chống thấm (nứt chéo, sàn võng, trần loang, mái dột), Điện và nước (tủ điện, aptomat, áp lực và thoát nước), Hoàn thiện (sơn tường, trần, gạch sàn) và khu vực Bếp, WC, hệ cửa."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Kết quả ước tính có thay thế báo giá thợ hay kiểm tra pháp lý không?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Không. Khoảng chi phí chỉ mang tính tham khảo để chuẩn bị ngân sách và thương lượng. Trước khi đặt cọc, người mua vẫn cần thuê thợ hoặc kỹ sư khảo sát thực tế các dấu hiệu nặng và tự đối chiếu sổ gốc, quy hoạch, tình trạng thế chấp."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+
+    <!-- Typography -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

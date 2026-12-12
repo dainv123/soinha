@@ -13,7 +13,7 @@ import {
   type Answers,
 } from "./engine/formRules";
 import { decodeShare } from "./engine/share";
-import { estimate } from "./engine/estimate";
+import { estimate, formatTrieu } from "./engine/estimate";
 import {
   deleteSavedHome,
   loadSavedHomes,
@@ -112,6 +112,42 @@ export default function App() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [screen, groupIndex]);
+
+  useEffect(() => {
+    const canonicalHref = window.location.origin + window.location.pathname;
+    let canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (!canonical) {
+      canonical = document.createElement("link");
+      canonical.rel = "canonical";
+      document.head.appendChild(canonical);
+    }
+    canonical.href = canonicalHref;
+
+    let ogUrl = document.querySelector<HTMLMetaElement>('meta[property="og:url"]');
+    if (!ogUrl) {
+      ogUrl = document.createElement("meta");
+      ogUrl.setAttribute("property", "og:url");
+      document.head.appendChild(ogUrl);
+    }
+    ogUrl.content = canonicalHref;
+
+    const ogImg = document.querySelector<HTMLMetaElement>('meta[property="og:image"]');
+    if (ogImg && ogImg.getAttribute("content")?.startsWith("/")) {
+      ogImg.content = window.location.origin + ogImg.getAttribute("content");
+    }
+
+    const baseTitle = "Ước tính sửa nhà – Dự toán chi phí trước khi đặt cọc";
+    if (screen === "context") {
+      document.title = "Thông tin căn nhà · Ước tính sửa nhà";
+    } else if (screen === "inspect") {
+      document.title = "Kiểm tra hiện trạng · Ước tính sửa nhà";
+    } else if (screen === "result") {
+      const r = estimate(answers);
+      document.title = `Ước tính ${formatTrieu(r.p25Vnd)}–${formatTrieu(r.p75Vnd)} triệu đ · Ước tính sửa nhà`;
+    } else {
+      document.title = baseTitle;
+    }
+  }, [screen, answers]);
 
   useEffect(() => {
     if (screen !== "result") return;
