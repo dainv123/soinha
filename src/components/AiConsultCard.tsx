@@ -169,6 +169,28 @@ export function AiConsultCard({
   const [copied, setCopied] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  function toggleQuickPrompt(promptText: string) {
+    setQuestion((prev) => {
+      const trimmed = prev.trim();
+      if (!trimmed) return promptText;
+      const parts = trimmed
+        .split(/\s*;\s*/)
+        .map((p) => p.trim())
+        .filter(Boolean);
+      const existsIdx = parts.findIndex((p) => p.toLowerCase() === promptText.toLowerCase());
+      if (existsIdx >= 0) {
+        parts.splice(existsIdx, 1);
+        return parts.join("; ");
+      }
+      const next = [...parts, promptText].join("; ");
+      return next.slice(0, 400);
+    });
+    requestAnimationFrame(() => {
+      textareaRef.current?.focus();
+    });
+  }
 
   const selectedItems = useMemo(() => {
     const lineById = new Map(result.lines.map((l) => [l.id, l]));
@@ -398,129 +420,144 @@ export function AiConsultCard({
   return (
     <section className="bg-white rounded-xl border border-[#E2E6EA] p-5 sm:p-7 space-y-5">
       {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1">
-          <h2 className="font-display text-xl font-semibold text-[#11181C]">
-            Tính thêm hạng mục ngoài checklist &amp; hỏi AI
-          </h2>
-          <p className="text-sm text-[#4A5560]">
-            Nhập thêm nhu cầu riêng (nâng nền, đóng tủ bếp, đập tường…) hoặc gửi tối đa 2 ảnh hiện trạng để AI ước tính bổ sung và soi rủi ro phát sinh.
-          </p>
-        </div>
-
-        {advice ? (
-          <button
-            type="button"
-            onClick={copyAdvice}
-            className="min-h-[38px] px-3 rounded-lg border border-[#CBD2D9] bg-white hover:bg-[#F7F8F9] text-xs font-medium text-[#11181C] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            {copied ? <Check className="w-3.5 h-3.5 text-[#0E4D45]" /> : <Copy className="w-3.5 h-3.5" />}
-            <span>{copied ? "Đã chép" : "Chép tư vấn"}</span>
-          </button>
-        ) : null}
+      <div className="space-y-1">
+        <h2 className="font-display text-xl font-semibold text-[#11181C]">
+          Tính thêm hạng mục ngoài checklist &amp; hỏi AI
+        </h2>
+        <p className="text-sm text-[#4A5560]">
+          Mô tả thêm nhu cầu riêng (có thể chọn nhiều mục gợi ý bên dưới) hoặc đính kèm tối đa 2 ảnh hiện trạng để AI ước tính bổ sung và soi rủi ro.
+        </p>
       </div>
 
-      {/* Input Area */}
+      {/* Unified AI Composer (Textarea + Photos + Toolbar in one cohesive box) */}
       <div className="space-y-3">
-        <textarea
-          rows={3}
-          value={question}
-          maxLength={400}
-          onChange={(e) => setQuestion(e.target.value)}
-          placeholder="Ví dụ: Thềm nhà thấp hơn mặt đường 30cm cần nâng nền tầng trệt, hoặc đóng thêm tủ bếp chữ L..."
-          aria-label="Hạng mục ngoài checklist hoặc câu hỏi gửi AI"
-          className="w-full px-3.5 py-2.5 rounded-lg border border-[#CBD2D9] focus:border-[#0E4D45] bg-white text-base sm:text-sm placeholder:text-sm text-[#11181C] placeholder:text-[#9AA5B1] leading-snug resize-y"
-        />
-
-        {/* Compact quick-fill buttons */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          {QUICK_PROMPTS.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              disabled={loading}
-              onClick={() => void requestConsultation(item.prompt)}
-              className="min-h-[34px] px-2.5 py-1 rounded-md border border-[#E2E6EA] bg-[#F7F8F9] hover:border-[#0E4D45]/40 hover:bg-[#EAF3F1]/60 text-[13px] text-[#4A5560] hover:text-[#0E4D45] whitespace-nowrap transition-colors cursor-pointer"
-            >
-              + {item.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Action buttons: stacked full-width on mobile (zero overflow), inline on sm+ */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-end gap-2">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            multiple
-            className="hidden"
-            onChange={(e) => void handlePhotoFiles(e.target.files)}
+        <div className="rounded-xl border border-[#CBD2D9] focus-within:border-[#0E4D45] focus-within:ring-2 focus-within:ring-[#0E4D45]/10 bg-white transition-all overflow-hidden">
+          <textarea
+            ref={textareaRef}
+            rows={3}
+            value={question}
+            maxLength={400}
+            onChange={(e) => setQuestion(e.target.value)}
+            placeholder="Ví dụ: Thềm nhà thấp hơn mặt đường 30cm cần nâng nền tầng trệt, hoặc đóng thêm tủ bếp chữ L..."
+            aria-label="Hạng mục ngoài checklist hoặc câu hỏi gửi AI"
+            className="w-full px-3.5 pt-3 pb-2 bg-transparent text-base sm:text-sm placeholder:text-sm text-[#11181C] placeholder:text-[#9AA5B1] leading-snug resize-none focus:outline-none"
           />
-          <button
-            type="button"
-            disabled={loading || compressing || photos.length >= 2}
-            onClick={() => fileInputRef.current?.click()}
-            title="Đính kèm ảnh vết nứt, thấm, nền nhà (tối đa 2 ảnh)"
-            className="w-full sm:w-auto min-h-[44px] px-4 rounded-lg border border-[#CBD2D9] bg-white hover:bg-[#F7F8F9] disabled:opacity-50 disabled:cursor-not-allowed text-sm font-medium text-[#11181C] inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
-          >
-            <Camera className="w-4 h-4 text-[#0E4D45] shrink-0" />
-            <span>{photos.length > 0 ? `Ảnh hiện trạng (${photos.length}/2)` : "Thêm ảnh hiện trạng"}</span>
-          </button>
 
-          <button
-            type="button"
-            disabled={loading || compressing}
-            onClick={() => void requestConsultation()}
-            className="w-full sm:w-auto min-h-[44px] px-5 rounded-lg bg-[#0E4D45] hover:bg-[#0A3A34] disabled:bg-[#9FB7B3] disabled:cursor-not-allowed text-white text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
-          >
-            {loading ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Đang phân tích…</span>
-              </>
-            ) : advice ? (
-              <>
-                <RefreshCw className="w-4 h-4" />
-                <span>Phân tích lại</span>
-              </>
-            ) : (
-              <>
-                <Sparkles className="w-4 h-4" />
-                <span>Phân tích &amp; ước tính</span>
-              </>
-            )}
-          </button>
-        </div>
+          {/* Attached photo previews tucked inside composer */}
+          {photos.length > 0 ? (
+            <div className="px-3.5 pb-2.5 flex flex-wrap items-center gap-2">
+              {photos.map((photo) => (
+                <div
+                  key={photo.id}
+                  className="relative w-14 h-14 rounded-lg overflow-hidden border border-[#CBD2D9] bg-[#F7F8F9] shrink-0"
+                >
+                  <img
+                    src={photo.previewUrl}
+                    alt={`Ảnh hiện trạng ${photo.name}`}
+                    className="w-full h-full object-cover"
+                  />
+                  <button
+                    type="button"
+                    aria-label={`Bỏ ảnh ${photo.name}`}
+                    onClick={() => setPhotos((prev) => prev.filter((p) => p.id !== photo.id))}
+                    className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-[#11181C]/80 hover:bg-[#11181C] text-white flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
+              <span className="text-xs text-[#687582]">Tự nén gọn trước khi gửi AI</span>
+            </div>
+          ) : null}
 
-        {/* Attached photo previews */}
-        {photos.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-2.5 pt-1">
-            {photos.map((photo) => (
-              <div
-                key={photo.id}
-                className="relative w-16 h-16 rounded-lg overflow-hidden border border-[#CBD2D9] bg-[#F7F8F9] shrink-0"
+          {/* Integrated Composer Toolbar */}
+          <div className="px-2.5 py-2 bg-[#F7F8F9]/80 border-t border-[#E2E6EA] flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1 min-w-0">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                onChange={(e) => void handlePhotoFiles(e.target.files)}
+              />
+              <button
+                type="button"
+                disabled={loading || compressing || photos.length >= 2}
+                onClick={() => fileInputRef.current?.click()}
+                title="Đính kèm ảnh vết nứt, thấm, nền nhà (tối đa 2 ảnh)"
+                className="min-h-[38px] px-2.5 sm:px-3 rounded-lg border border-transparent hover:border-[#CBD2D9] hover:bg-white disabled:opacity-50 disabled:cursor-not-allowed text-xs sm:text-sm font-medium text-[#4A5560] hover:text-[#11181C] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
               >
-                <img
-                  src={photo.previewUrl}
-                  alt={`Ảnh hiện trạng ${photo.name}`}
-                  className="w-full h-full object-cover"
-                />
+                <Camera className="w-4 h-4 text-[#0E4D45] shrink-0" />
+                <span>{photos.length > 0 ? `Ảnh (${photos.length}/2)` : "Thêm ảnh"}</span>
+              </button>
+
+              {question.trim() ? (
                 <button
                   type="button"
-                  aria-label={`Bỏ ảnh ${photo.name}`}
-                  onClick={() => setPhotos((prev) => prev.filter((p) => p.id !== photo.id))}
-                  className="absolute top-1 right-1 w-5 h-5 rounded-full bg-[#11181C]/80 hover:bg-[#11181C] text-white flex items-center justify-center cursor-pointer"
+                  disabled={loading}
+                  onClick={() => setQuestion("")}
+                  className="min-h-[38px] px-2 rounded-lg text-xs text-[#687582] hover:text-[#11181C] hover:bg-white transition-colors whitespace-nowrap cursor-pointer"
                 >
-                  <X className="w-3 h-3" />
+                  Xoá
                 </button>
-              </div>
-            ))}
-            <p className="text-xs text-[#687582]">
-              Ảnh tự nén gọn trên máy trước khi gửi AI nhận xét.
-            </p>
+              ) : null}
+            </div>
+
+            <button
+              type="button"
+              disabled={loading || compressing}
+              onClick={() => void requestConsultation()}
+              className="min-h-[38px] px-4 rounded-lg bg-[#0E4D45] hover:bg-[#0A3A34] disabled:bg-[#9FB7B3] disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Đang phân tích…</span>
+                </>
+              ) : advice ? (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Phân tích lại</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Phân tích</span>
+                </>
+              )}
+            </button>
           </div>
-        ) : null}
+        </div>
+
+        {/* Additive Multi-Select Quick Chips */}
+        <div className="space-y-1.5">
+          <p className="text-xs text-[#687582]">
+            Chọn nhanh để thêm vào mô tả (chọn được nhiều mục):
+          </p>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {QUICK_PROMPTS.map((item) => {
+              const selected = question.toLowerCase().includes(item.prompt.toLowerCase());
+              return (
+                <button
+                  key={item.label}
+                  type="button"
+                  aria-pressed={selected}
+                  disabled={loading}
+                  onClick={() => toggleQuickPrompt(item.prompt)}
+                  className={`min-h-[34px] px-2.5 py-1 rounded-md border text-[13px] whitespace-nowrap inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                    selected
+                      ? "border-[#0E4D45] bg-[#EAF3F1] text-[#0E4D45] font-medium"
+                      : "border-[#E2E6EA] bg-[#F7F8F9] hover:border-[#0E4D45]/40 hover:bg-[#EAF3F1]/60 text-[#4A5560] hover:text-[#0E4D45]"
+                  }`}
+                >
+                  {selected ? <Check className="w-3.5 h-3.5 shrink-0" /> : <span aria-hidden="true">+</span>}
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
       {/* Error State */}
@@ -552,6 +589,17 @@ export function AiConsultCard({
       {/* Flat, Clean Hairline-Divided Output (Zero Nested Cards) */}
       {advice && !loading ? (
         <div className="space-y-5 pt-5 border-t border-[#E2E6EA]">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-sm font-semibold text-[#11181C]">Kết quả phân tích AI</h3>
+            <button
+              type="button"
+              onClick={copyAdvice}
+              className="min-h-[36px] px-3 rounded-lg border border-[#CBD2D9] bg-white hover:bg-[#F7F8F9] text-xs font-medium text-[#11181C] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {copied ? <Check className="w-3.5 h-3.5 text-[#0E4D45]" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copied ? "Đã chép" : "Chép tư vấn"}</span>
+            </button>
+          </div>
           {/* 1. Primary Focus: Extra Cost Estimate (when requested) */}
           {advice.extraCostItems && advice.extraCostItems.length > 0 && extraTotals ? (
             <div className="rounded-lg bg-[#EAF3F1]/55 border border-[#0E4D45]/25 p-4 sm:p-5 space-y-3">

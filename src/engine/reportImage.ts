@@ -72,8 +72,8 @@ export async function downloadReportPng(
   const ctx = canvas.getContext("2d");
   if (!ctx) return false;
 
-  const sans = '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  const serif = '"Lora", Georgia, serif';
+  const sans = '"Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  const serif = '"Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   const mono = '"JetBrains Mono", ui-monospace, SFMono-Regular, monospace';
 
   // Background
