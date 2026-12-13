@@ -218,7 +218,7 @@ export function ContextPage({
                   value={answers.districtId}
                   onChange={(e) => setDistrict(e.target.value)}
                   aria-invalid={attempted && !!errors.districtId}
-                  className={`w-full h-11 pl-3.5 pr-9 rounded-lg border text-sm appearance-none bg-white transition-colors cursor-pointer disabled:bg-[#F7F8F9] disabled:text-[#9AA5B1] disabled:cursor-not-allowed ${
+                  className={`w-full h-12 sm:h-11 pl-3.5 pr-9 rounded-lg border text-base sm:text-sm appearance-none bg-white transition-colors cursor-pointer disabled:bg-[#F7F8F9] disabled:text-[#9AA5B1] disabled:cursor-not-allowed ${
                     attempted && errors.districtId
                       ? "border-[#B91C1C] bg-[#FEF2F2]/40 text-[#11181C]"
                       : "border-[#CBD2D9] hover:border-[#9AA5B1] focus:border-[#0E4D45] text-[#11181C]"
@@ -331,7 +331,7 @@ export function ContextPage({
                       type="button"
                       aria-pressed={active}
                       onClick={() => onChange({ ...answers, houseType: id as HouseType })}
-                      className={`min-h-[50px] px-3.5 py-2 rounded-lg border text-left transition-colors cursor-pointer flex items-baseline justify-between gap-2 ${
+                      className={`min-h-[50px] px-3.5 py-2 rounded-lg border text-left transition-colors cursor-pointer flex items-center justify-center sm:justify-between gap-2 ${
                         active
                           ? "border-[#0E4D45] bg-[#EAF3F1] text-[#0E4D45]"
                           : "border-[#E2E6EA] bg-white text-[#11181C] hover:border-[#CBD2D9] hover:bg-[#F7F8F9]"
@@ -370,7 +370,7 @@ export function ContextPage({
                   aria-describedby={
                     attempted && errors.areaM2 ? "area-err" : areaWarn ? "area-warn" : "area-tip"
                   }
-                  className={`w-full h-11 px-3.5 rounded-lg border text-sm font-mono tabular-nums bg-white text-[#11181C] placeholder:font-sans placeholder:text-[#9AA5B1] transition-colors ${
+                  className={`w-full h-12 sm:h-11 px-3.5 rounded-lg border text-base sm:text-sm font-mono tabular-nums bg-white text-[#11181C] placeholder:font-sans placeholder:text-[#9AA5B1] transition-colors ${
                     attempted && errors.areaM2
                       ? "border-[#B91C1C] bg-[#FEF2F2]/40"
                       : "border-[#CBD2D9] hover:border-[#9AA5B1] focus:border-[#0E4D45]"
@@ -439,7 +439,7 @@ export function ContextPage({
                     max={60}
                     value={answers.floorCount}
                     onChange={(e) => onChange({ ...answers, floorCount: e.target.value })}
-                    className="w-full h-10 px-3 rounded-lg border border-[#CBD2D9] focus:border-[#0E4D45] bg-white text-sm font-mono tabular-nums"
+                    className="w-full h-12 sm:h-10 px-3.5 rounded-lg border border-[#CBD2D9] focus:border-[#0E4D45] bg-white text-base sm:text-sm font-mono tabular-nums"
                   />
                   <p className="mt-1 text-xs text-[#687582]">Tầng ≥ 8 cộng +4% chi phí vận chuyển.</p>
                 </div>
@@ -492,7 +492,7 @@ export function ContextPage({
                   maxLength={80}
                   placeholder="Ví dụ: Nhà hẻm 4m Quận 3"
                   onChange={(e) => onChange({ ...answers, note: e.target.value })}
-                  className="w-full h-10 px-3.5 rounded-lg border border-[#CBD2D9] hover:border-[#9AA5B1] focus:border-[#0E4D45] text-sm bg-white text-[#11181C] placeholder:text-[#9AA5B1] transition-colors"
+                  className="w-full h-12 sm:h-10 px-3.5 rounded-lg border border-[#CBD2D9] hover:border-[#9AA5B1] focus:border-[#0E4D45] text-base sm:text-sm bg-white text-[#11181C] placeholder:text-[#9AA5B1] transition-colors"
                 />
               </div>
             </div>

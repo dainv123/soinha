@@ -47,9 +47,17 @@ export type ConsultRequestBody = {
   photos?: ConsultPhoto[];
 };
 
+export type ExtraCostItem = {
+  item: string;
+  minTrieu: number;
+  maxTrieu: number;
+  note: string;
+};
+
 export type ConsultResponsePayload = {
   summary: string;
   photoObservation?: string;
+  extraCostItems?: ExtraCostItem[];
   riskAlerts: string[];
   contractorQuestions: string[];
   savingTips: string[];
@@ -149,7 +157,7 @@ export function validateConsultRequest(
       hasStructuralFlag: Boolean(raw.hasStructuralFlag),
       selectedItems,
       skippedItems,
-      userQuestion: sanitizeText(raw.userQuestion, 300),
+      userQuestion: sanitizeText(raw.userQuestion, 400),
       photos,
     },
   };
@@ -205,7 +213,7 @@ function buildConsultPrompt(body: ConsultRequestBody): string {
       : "";
 
   const questionSection = body.userQuestion
-    ? `\nCâu hỏi cụ thể của người mua: "${body.userQuestion}"\nHãy trả lời trực tiếp câu hỏi này ngay trong phần nhận định tổng quan (summary) và lồng ghép vào các mục bên dưới.`
+    ? `\nYêu cầu / câu hỏi bổ sung của người mua: "${body.userQuestion}"\nHãy trả lời trực tiếp ngay trong summary. ĐẶC BIỆT: nếu người mua nhắc tới hạng mục NGOÀI 12 mục checklist chuẩn (ví dụ: nâng nền chống ngập, đóng tủ bếp, đập thông tường, làm cầu thang, thay mái tôn, sửa bể phốt, cổng rào...), hãy bóc tách và ước lượng khoảng chi phí thực tế tại ${body.cityLabel} (theo diện tích ${body.areaM2} m² và điều kiện tiếp cận) vào mảng extraCostItems (đơn vị: triệu đồng, kèm ghi chú những hạng mục kéo theo như cắt cửa, nâng cổ ống, phá dỡ...). Nếu câu hỏi không nhắc thêm hạng mục phát sinh nào ngoài checklist, để extraCostItems là mảng rỗng [].`
     : "";
 
   return [
@@ -260,9 +268,9 @@ export async function generateConsultation(
     "Phong cách: thực tế, thẳng thắn, ngắn gọn, dễ hiểu bằng tiếng Việt tự nhiên, không văn hoa quảng cáo.",
     "Nguyên tắc bắt buộc:",
     "1. Bám sát ĐÚNG các hạng mục người dùng đã chọn và thông tin căn nhà (diện tích, hẻm/chung cư, số WC, hoàn cảnh). Không bịa thêm hư hỏng họ không chọn.",
-    "2. Không tự đưa ra báo giá cam kết thay thợ; luôn nhắc tôn trọng khảo sát thực tế nếu có dấu hiệu nặng về kết cấu hoặc thấm.",
-    "3. Nếu có ảnh đính kèm, nhận xét khách quan đúng những gì thấy trong ảnh và gợi ý mức Nhẹ hay Nặng để người mua đối chiếu lại checklist.",
-    "4. Nếu có mục 'Chưa rõ', nhắc người mua kiểm tra bổ sung trước khi cọc.",
+    "2. Khi người mua nêu hạng mục NGOÀI checklist (như nâng nền nhà chống ngập, đóng tủ bếp, đập tường ngăn phòng, làm lại mái tôn/cầu thang, xử lý bể phốt...), hãy ước lượng khoảng chi phí hợp lý theo mặt bằng thợ Hà Nội / TP.HCM vào extraCostItems (đơn vị triệu đồng, minTrieu < maxTrieu), KHÔNG tính trùng với phần đã có trong checklist, và ghi chú rõ các chi phí kéo theo.",
+    "3. Không tự đưa ra báo giá cam kết thay thợ; luôn nhắc tôn trọng khảo sát thực tế nếu có dấu hiệu nặng về kết cấu hoặc thấm.",
+    "4. Nếu có ảnh đính kèm, nhận xét khách quan đúng những gì thấy trong ảnh và gợi ý mức Nhẹ hay Nặng để người mua đối chiếu lại checklist.",
     "5. Giữ mỗi gạch đầu dòng súc tích (1–2 câu ngắn, tối đa ~30–35 từ mỗi ý) để người dùng đọc nhanh ngay khi đang đi xem nhà.",
   ].join("\n");
 
@@ -286,6 +294,21 @@ export async function generateConsultation(
       type: Type.STRING,
       description:
         "Nhận định tổng quan 2–3 câu ngắn về mức độ sửa chữa của căn nhà này (và trả lời trực tiếp câu hỏi riêng nếu người dùng có hỏi).",
+    },
+    extraCostItems: {
+      type: Type.ARRAY,
+      description:
+        "Danh sách ước lượng chi phí bổ sung cho các hạng mục NGOÀI checklist mà người dùng vừa nêu (để rỗng [] nếu không có hạng mục ngoài checklist nào).",
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          item: { type: Type.STRING, description: "Tên ngắn gọn hạng mục phát sinh ngoài checklist." },
+          minTrieu: { type: Type.NUMBER, description: "Mức thấp ước tính (triệu đồng), > 0." },
+          maxTrieu: { type: Type.NUMBER, description: "Mức cao ước tính (triệu đồng), >= minTrieu." },
+          note: { type: Type.STRING, description: "Ghi chú ngắn phạm vi & hạng mục dễ kéo theo (VD: cắt cửa, nâng ống thoát nước)." },
+        },
+        required: ["item", "minTrieu", "maxTrieu", "note"],
+      },
     },
     riskAlerts: {
       type: Type.ARRAY,
@@ -311,6 +334,7 @@ export async function generateConsultation(
 
   const required = [
     "summary",
+    "extraCostItems",
     "riskAlerts",
     "contractorQuestions",
     "savingTips",
@@ -347,11 +371,35 @@ export async function generateConsultation(
       const raw = (response.text ?? "").trim();
       if (!raw) throw new Error("EMPTY_AI_RESPONSE");
       const parsed = JSON.parse(raw) as ConsultResponsePayload;
+      const extraCostItems: ExtraCostItem[] = Array.isArray(parsed.extraCostItems)
+        ? parsed.extraCostItems
+            .filter(
+              (x): x is ExtraCostItem =>
+                Boolean(x) &&
+                typeof x.item === "string" &&
+                typeof x.minTrieu === "number" &&
+                typeof x.maxTrieu === "number" &&
+                Number.isFinite(x.minTrieu) &&
+                Number.isFinite(x.maxTrieu) &&
+                x.minTrieu > 0 &&
+                x.maxTrieu >= x.minTrieu &&
+                x.maxTrieu <= 2000,
+            )
+            .slice(0, 5)
+            .map((x) => ({
+              item: sanitizeText(x.item, 100),
+              minTrieu: Math.round(x.minTrieu * 10) / 10,
+              maxTrieu: Math.round(x.maxTrieu * 10) / 10,
+              note: sanitizeText(x.note, 260),
+            }))
+        : [];
+
       const advice: ConsultResponsePayload = {
         summary: sanitizeText(parsed.summary, 800),
         ...(hasPhotos && parsed.photoObservation
           ? { photoObservation: sanitizeText(parsed.photoObservation, 600) }
           : {}),
+        ...(extraCostItems.length > 0 ? { extraCostItems } : {}),
         riskAlerts: Array.isArray(parsed.riskAlerts)
           ? parsed.riskAlerts.map((s) => sanitizeText(s, 320)).filter(Boolean).slice(0, 5)
           : [],

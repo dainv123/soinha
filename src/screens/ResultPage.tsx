@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  ArrowRight,
   Bookmark,
   BookmarkCheck,
   Check,
@@ -11,9 +12,10 @@ import {
   PenLine,
   Scale,
   ShieldAlert,
+  Sparkles,
 } from "lucide-react";
 import { GROUP_LABEL, type ItemGroup } from "../data/catalog";
-import { AiConsultCard } from "../components/AiConsultCard";
+import { AiConsultCard, type ExtraEstimateSummary } from "../components/AiConsultCard";
 import { QuoteCompareModal } from "../components/QuoteCompareModal";
 import { DrawerModal } from "../components/DrawerModal";
 import { estimate, formatTrieu } from "../engine/estimate";
@@ -36,6 +38,7 @@ const PROMPTS = [
 ] as const;
 
 type ActionChip = "negotiate" | "postpone" | "deposit" | "none" | "other";
+type ReportTab = "overview" | "ai" | "negotiate";
 
 export function ResultPage({
   answers,
@@ -54,6 +57,8 @@ export function ResultPage({
   const complete = isCompleter(answers);
   const remaining = remainingCount(answers);
 
+  const [activeTab, setActiveTab] = useState<ReportTab>("overview");
+  const [extraEstimate, setExtraEstimate] = useState<ExtraEstimateSummary | null>(null);
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
   const [exportingPng, setExportingPng] = useState(false);
@@ -61,7 +66,7 @@ export function ResultPage({
   const [toast, setToast] = useState<string | null>(null);
   const [quoteOpen, setQuoteOpen] = useState(false);
   const [actionOpen, setActionOpen] = useState(false);
-  const [whyOpen, setWhyOpen] = useState(false);
+  const [refOpen, setRefOpen] = useState(false);
   const [action, setAction] = useState<ActionChip | null>(null);
   const [actionDetail, setActionDetail] = useState("");
   const [actionErr, setActionErr] = useState<string | null>(null);
@@ -135,11 +140,14 @@ export function ResultPage({
   const dLabel = districtLabel(answers.city, answers.districtId);
   const houseLabel = answers.houseType === "apartment" ? "Chung cư" : "Nhà phố / thổ cư";
 
+  const displayMinVnd = extraEstimate ? extraEstimate.combinedMinVnd : result.p25Vnd;
+  const displayMaxVnd = extraEstimate ? extraEstimate.combinedMaxVnd : result.p75Vnd;
+
   const activeScript = prompt.includes("Thương lượng")
-    ? `Phần sửa chữa hiện trạng ước khoảng ${formatTrieu(result.p25Vnd)}–${formatTrieu(result.p75Vnd)} triệu, em muốn thương lượng lại giá cho khớp hiện trạng căn nhà.`
+    ? `Phần sửa chữa hiện trạng ước khoảng ${formatTrieu(displayMinVnd)}–${formatTrieu(displayMaxVnd)} triệu, em muốn thương lượng lại giá cho khớp hiện trạng căn nhà.`
     : prompt.includes("khảo sát")
-      ? `Nhờ anh/chị khảo sát giúp hiện trạng căn này; em chấm sơ bộ khoảng ${formatTrieu(result.p25Vnd)}–${formatTrieu(result.p75Vnd)} triệu, muốn đối chiếu thực tế trước khi chốt.`
-      : `Giữ mốc tham khảo ${formatTrieu(result.p25Vnd)}–${formatTrieu(result.p75Vnd)} triệu; chỉ đặt cọc khi đã đối chiếu sổ gốc và có báo giá khảo sát cụ thể.`;
+      ? `Nhờ anh/chị khảo sát giúp hiện trạng căn này; em chấm sơ bộ khoảng ${formatTrieu(displayMinVnd)}–${formatTrieu(displayMaxVnd)} triệu, muốn đối chiếu thực tế trước khi chốt.`
+      : `Giữ mốc tham khảo ${formatTrieu(displayMinVnd)}–${formatTrieu(displayMaxVnd)} triệu; chỉ đặt cọc khi đã đối chiếu sổ gốc và có báo giá khảo sát cụ thể.`;
 
   async function copyScript() {
     try {
@@ -153,116 +161,143 @@ export function ResultPage({
   }
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-9 pb-16 space-y-5 lg:space-y-6">
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-9 pb-16 space-y-5">
       {/* Incomplete Warning */}
       {!complete ? (
         <div
           role="status"
           className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3 text-sm text-[#92400E]"
         >
-          Độ tin cậy còn thấp — còn {remaining} hạng mục chưa chọn. Nút sao chép link chia sẻ chỉ bật khi hoàn thành từ 80% checklist.
+          Còn {remaining} hạng mục chưa chấm. Hoàn thành từ 80% checklist để mở nút sao chép link chia sẻ.
         </div>
       ) : null}
 
-      {/* Dominant Focal Anchor: Executive Estimate Banner */}
-      <section className="rounded-2xl bg-[#0E4D45] text-white p-6 sm:p-8 lg:p-9">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-end">
-          <div className="lg:col-span-7 space-y-2.5">
-            <p className="text-xs sm:text-sm text-white/75 flex flex-wrap items-center gap-2">
-              <span>Khoảng sửa chữa ước tính</span>
-              <span aria-hidden="true">·</span>
-              <span>{result.location.rateCityLabel}</span>
-              {answers.areaM2 ? (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-mono tabular-nums">{answers.areaM2} m²</span>
-                </>
-              ) : null}
-              <span aria-hidden="true">·</span>
-              <span>{houseLabel}</span>
-            </p>
-
-            <h1 className="font-display text-3xl sm:text-4xl lg:text-[3rem] font-semibold tracking-tight leading-tight tabular-nums">
-              {formatTrieu(result.p25Vnd)} – {formatTrieu(result.p75Vnd)} triệu đồng
-            </h1>
-
-            {answers.note.trim() ? (
-              <p className="text-sm font-medium text-white/90">
-                {answers.note}
-                {dLabel ? ` · ${dLabel}` : ""}
-              </p>
-            ) : dLabel ? (
-              <p className="text-sm text-white/85">
-                {dLabel} · {result.location.accessLabel}
-              </p>
+      {/* 1. Single Dominant Focal Anchor: Clean High-Contrast Hero Card */}
+      <section className="rounded-2xl bg-white border border-[#D5DCE0] border-t-4 border-t-[#0E4D45] p-5 sm:p-8 space-y-5">
+        <div className="space-y-2">
+          <p className="text-xs sm:text-sm font-medium text-[#4A5560] flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="text-[#0E4D45] font-semibold">Khoảng sửa chữa ước tính</span>
+            <span aria-hidden="true">·</span>
+            <span>{result.location.rateCityLabel}</span>
+            {dLabel ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{dLabel}</span>
+              </>
             ) : null}
+            {answers.areaM2 ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono tabular-nums text-[#11181C]">{answers.areaM2} m²</span>
+              </>
+            ) : null}
+            <span aria-hidden="true">·</span>
+            <span>{houseLabel}</span>
+          </p>
 
-            <p className="text-xs sm:text-sm text-white/80 leading-relaxed max-w-2xl pt-2 border-t border-white/15">
-              Khoảng tham khảo theo hiện trạng bạn chọn và đơn giá tại{" "}
-              {result.location.rateCityLabel} — giá thực tế tùy đội thợ, vật tư và khảo sát hiện trường.
+          <h1 className="font-display text-3xl sm:text-4xl lg:text-[2.75rem] font-semibold tracking-tight leading-tight text-[#0E4D45] tabular-nums">
+            {formatTrieu(result.p25Vnd)} – {formatTrieu(result.p75Vnd)} triệu đồng
+          </h1>
+
+          {answers.note.trim() ? (
+            <p className="text-sm font-medium text-[#11181C]">
+              {answers.note} · <span className="font-normal text-[#4A5560]">{result.location.accessLabel}</span>
             </p>
-          </div>
+          ) : (
+            <p className="text-xs sm:text-sm text-[#4A5560]">
+              {result.location.accessLabel}
+              {result.usedMaintenanceBuffer
+                ? " · Đang hiển thị khoản đệm bảo trì nhỏ vì chưa có mục hư hỏng lớn."
+                : " · Mức tham khảo theo hiện trạng đã chấm — giá thực tế tùy khảo sát thợ."}
+            </p>
+          )}
+        </div>
 
-          {/* Primary + Secondary Actions directly inside Hero */}
-          <div className="lg:col-span-5 flex flex-col gap-2.5">
+        {/* Live AI Extra Cost Callout (shown right inside Hero once user calculates off-checklist items) */}
+        {extraEstimate ? (
+          <div className="rounded-lg bg-[#EAF3F1]/70 border border-[#0E4D45]/25 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+            <div className="space-y-0.5">
+              <p className="text-xs text-[#4A5560]">
+                Gồm +{formatTrieu(extraEstimate.extraMinVnd)} – {formatTrieu(extraEstimate.extraMaxVnd)} tr bổ sung ngoài checklist (AI)
+              </p>
+              <p className="font-semibold text-[#11181C]">
+                Tổng dự trù mới:{" "}
+                <span className="font-mono text-[#0E4D45] tabular-nums">
+                  {formatTrieu(extraEstimate.combinedMinVnd)} – {formatTrieu(extraEstimate.combinedMaxVnd)} triệu đồng
+                </span>
+              </p>
+            </div>
+            {activeTab !== "ai" ? (
+              <button
+                type="button"
+                onClick={() => setActiveTab("ai")}
+                className="text-xs font-semibold text-[#0E4D45] hover:underline whitespace-nowrap cursor-pointer"
+              >
+                Xem chi tiết AI →
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+
+        {/* Clean Action Strip: 1 Primary CTA + 4 Quiet Secondary Controls */}
+        <div className="pt-4 border-t border-[#E2E6EA] flex flex-col sm:flex-row sm:items-center gap-2.5">
+          <button
+            type="button"
+            disabled={!complete}
+            onClick={onCopy}
+            className="min-h-[44px] px-5 rounded-lg bg-[#0E4D45] hover:bg-[#0A3A34] disabled:bg-[#9FB7B3] disabled:cursor-not-allowed text-white text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
+          >
+            {copied ? <Check className="w-4 h-4 shrink-0" /> : <Copy className="w-4 h-4 shrink-0" />}
+            <span>{copied ? "Đã chép link" : "Sao chép link"}</span>
+          </button>
+
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 flex-1 sm:justify-end">
             <button
               type="button"
-              disabled={!complete}
-              onClick={onCopy}
-              className="w-full min-h-[46px] px-5 rounded-lg bg-white hover:bg-[#F1F4F6] disabled:bg-white/40 disabled:text-white/70 disabled:cursor-not-allowed text-[#0E4D45] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              disabled={exportingPng}
+              onClick={() => void handleDownloadImage()}
+              className="min-h-[44px] px-3 rounded-lg bg-[#F7F8F9] hover:bg-[#EAF3F1] disabled:opacity-60 border border-[#CBD2D9] text-[#11181C] text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
             >
-              {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-              <span>{copied ? "Đã sao chép link kết quả" : "Sao chép link kết quả"}</span>
+              <Download className="w-3.5 h-3.5 text-[#0E4D45] shrink-0" />
+              <span>{exportingPng ? "Đang tạo…" : "Ảnh Zalo"}</span>
             </button>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2">
-              <button
-                type="button"
-                disabled={exportingPng}
-                onClick={() => void handleDownloadImage()}
-                className="min-h-[42px] px-2.5 rounded-lg bg-white/12 hover:bg-white/20 disabled:opacity-60 border border-white/20 text-white text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5 shrink-0" />
-                <span>{exportingPng ? "Đang tạo…" : "Ảnh gửi Zalo"}</span>
-              </button>
+            <button
+              type="button"
+              onClick={() => setQuoteOpen(true)}
+              className="min-h-[44px] px-3 rounded-lg bg-[#F7F8F9] hover:bg-[#EAF3F1] border border-[#CBD2D9] text-[#11181C] text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+            >
+              <Scale className="w-3.5 h-3.5 text-[#0E4D45] shrink-0" />
+              <span>So báo giá</span>
+            </button>
 
-              <button
-                type="button"
-                onClick={() => setQuoteOpen(true)}
-                className="min-h-[42px] px-2.5 rounded-lg bg-white/12 hover:bg-white/20 border border-white/20 text-white text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
-              >
-                <Scale className="w-3.5 h-3.5 shrink-0" />
-                <span>So báo giá</span>
-              </button>
+            <button
+              type="button"
+              onClick={handleSave}
+              className="min-h-[44px] px-3 rounded-lg bg-[#F7F8F9] hover:bg-[#EAF3F1] border border-[#CBD2D9] text-[#11181C] text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+            >
+              {saved ? (
+                <BookmarkCheck className="w-3.5 h-3.5 text-[#0E4D45] shrink-0" />
+              ) : (
+                <Bookmark className="w-3.5 h-3.5 text-[#0E4D45] shrink-0" />
+              )}
+              <span>{saved ? "Đã lưu" : "Lưu căn"}</span>
+            </button>
 
-              <button
-                type="button"
-                onClick={handleSave}
-                className="min-h-[42px] px-2.5 rounded-lg bg-white/12 hover:bg-white/20 border border-white/20 text-white text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
-              >
-                {saved ? (
-                  <BookmarkCheck className="w-3.5 h-3.5 shrink-0" />
-                ) : (
-                  <Bookmark className="w-3.5 h-3.5 shrink-0" />
-                )}
-                <span>{saved ? "Đã lưu" : "Lưu căn"}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onEdit}
-                className="min-h-[42px] px-2.5 rounded-lg bg-white/12 hover:bg-white/20 border border-white/20 text-white text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
-              >
-                <PenLine className="w-3.5 h-3.5 shrink-0" />
-                <span>Sửa lại</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={onEdit}
+              className="min-h-[44px] px-3 rounded-lg bg-white hover:bg-[#F7F8F9] border border-[#E2E6EA] text-[#4A5560] hover:text-[#11181C] text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+            >
+              <PenLine className="w-3.5 h-3.5 shrink-0" />
+              <span>Sửa lại</span>
+            </button>
           </div>
         </div>
 
         {fallbackUrl ? (
-          <div className="mt-5 pt-4 border-t border-white/15">
-            <label htmlFor="share-url" className="block text-xs text-white/80 mb-1.5">
+          <div className="pt-3 border-t border-[#E2E6EA]">
+            <label htmlFor="share-url" className="block text-xs text-[#4A5560] mb-1.5">
               Sao chép thủ công đường dẫn kết quả:
             </label>
             <textarea
@@ -271,176 +306,119 @@ export function ResultPage({
               rows={2}
               value={fallbackUrl}
               onFocus={(e) => e.target.select()}
-              className="w-full rounded-lg bg-white/10 border border-white/20 p-2.5 text-xs font-mono text-white"
+              className="w-full rounded-lg bg-[#F7F8F9] border border-[#CBD2D9] p-2.5 text-sm font-mono text-[#11181C]"
             />
           </div>
         ) : null}
       </section>
 
-      {/* Inline Alert Strips (no extra boxed cards) */}
+      {/* Critical Structural Alert (only shown when heavy structural/wet issues flagged) */}
       {result.flags.structural || result.proInspectIds.length > 0 ? (
-        <div className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-5 py-3.5 flex items-start gap-3">
+        <div className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 sm:px-5 py-3.5 flex items-start gap-3">
           <ShieldAlert className="w-5 h-5 text-[#991B1B] shrink-0 mt-0.5" />
-          <div className="text-xs sm:text-sm text-[#7F1D1D] leading-relaxed">
+          <p className="text-xs sm:text-sm text-[#7F1D1D] leading-relaxed">
             <span className="font-semibold text-[#991B1B]">
               Cần thợ hoặc kỹ sư khảo sát trước khi đặt cọc:{" "}
             </span>
-            Checklist có dấu hiệu nặng ở hạng mục kết cấu hoặc thấm/WC — chi phí thực tế có thể biến động mạnh nếu cần xử lý sâu.
-          </div>
+            Checklist có dấu hiệu nặng ở hạng mục kết cấu hoặc thấm/WC — chi phí thực tế dễ biến động mạnh.
+          </p>
         </div>
       ) : null}
 
-      {result.usedMaintenanceBuffer ? (
-        <div className="rounded-xl border border-[#E2E6EA] bg-white px-5 py-3.5 text-sm text-[#4A5560]">
-          Không thấy hạng mục hư hỏng lớn nào trên checklist — hệ thống đang hiển thị khoản đệm bảo trì nhỏ để bạn vẫn có mốc dự phòng tham khảo.
-        </div>
-      ) : null}
+      {/* 2. Clear 3-Tab Focus Navigation (One clear task per view, zero visual overload) */}
+      <div
+        role="tablist"
+        aria-label="Các phần của báo cáo"
+        className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#EAEFF2] border border-[#DCE2E6]"
+      >
+        {(
+          [
+            ["overview", "Chi phí", "1. Chi phí & ưu tiên"],
+            [
+              "ai",
+              extraEstimate ? "Hỏi AI (+)" : "Hỏi AI",
+              extraEstimate ? "2. Hỏi AI (+bổ sung)" : "2. Hỏi AI & tính thêm",
+            ],
+            ["negotiate", "Thương lượng", "3. Thương lượng"],
+          ] as const
+        ).map(([id, mobileLabel, desktopLabel]) => {
+          const active = activeTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveTab(id)}
+              className={`min-h-[42px] px-2 sm:px-4 rounded-lg text-[13px] sm:text-sm font-medium transition-colors cursor-pointer whitespace-nowrap truncate ${
+                active
+                  ? "bg-white text-[#0E4D45] font-semibold shadow-xs"
+                  : "text-[#4A5560] hover:text-[#11181C]"
+              }`}
+            >
+              <span className="sm:hidden">{mobileLabel}</span>
+              <span className="hidden sm:inline">{desktopLabel}</span>
+            </button>
+          );
+        })}
+      </div>
 
-      {/* 4 Clean Consolidated Sections in Balanced 2-Column Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left Column: (1) Cost Breakdown & Scope  +  (2) AI Consultation */}
-        <div className="lg:col-span-7 space-y-6">
-          {/* Card 1: Consolidated Cost Breakdown + Scope + Location Impact */}
-          <section className="bg-white rounded-xl border border-[#E2E6EA] p-5 sm:p-7 space-y-5">
-            <div className="flex items-baseline justify-between gap-4">
-              <h2 className="font-display text-xl font-semibold text-[#11181C]">
-                Chi tiết chi phí &amp; phạm vi
-              </h2>
-              <span className="text-xs text-[#687582]">Đơn vị: triệu đồng</span>
-            </div>
+      {/* TAB 1: COST BREAKDOWN + PRIORITY (Default focused reading view) */}
+      {activeTab === "overview" ? (
+        <div className="space-y-5">
+          <section className="bg-white rounded-xl border border-[#E2E6EA] p-5 sm:p-7 space-y-6">
+            {/* Group Bars */}
+            <div className="space-y-4">
+              <div className="flex items-baseline justify-between gap-4">
+                <h2 className="font-display text-xl font-semibold text-[#11181C]">
+                  Tiền sửa phân bổ vào đâu?
+                </h2>
+                <span className="text-xs text-[#687582]">Đơn vị: triệu đồng</span>
+              </div>
 
-            <div className="space-y-3.5">
-              {result.groupTotals
-                .slice()
-                .sort((a, b) => b.p75 - a.p75)
-                .map((g) => {
-                  const pctBar = Math.max(8, Math.round((g.p75 / maxGroupP75) * 100));
-                  return (
-                    <div key={g.group} className="space-y-1.5">
-                      <div className="flex items-baseline justify-between gap-4 text-sm">
-                        <span className="font-medium text-[#11181C]">
-                          {GROUP_LABEL[g.group as ItemGroup]}
-                        </span>
-                        <span className="font-mono font-semibold text-[#11181C] whitespace-nowrap tabular-nums">
-                          {formatTrieu(g.p25)} – {formatTrieu(g.p75)} tr
-                        </span>
+              <div className="space-y-3.5">
+                {result.groupTotals
+                  .slice()
+                  .sort((a, b) => b.p75 - a.p75)
+                  .map((g) => {
+                    const pctBar = Math.max(8, Math.round((g.p75 / maxGroupP75) * 100));
+                    return (
+                      <div key={g.group} className="space-y-1.5">
+                        <div className="flex items-baseline justify-between gap-4 text-sm">
+                          <span className="font-medium text-[#11181C]">
+                            {GROUP_LABEL[g.group as ItemGroup]}
+                          </span>
+                          <span className="font-mono font-semibold text-[#11181C] whitespace-nowrap tabular-nums">
+                            {formatTrieu(g.p25)} – {formatTrieu(g.p75)} tr
+                          </span>
+                        </div>
+                        <div className="h-2 rounded-full bg-[#F1F4F6] overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-[#0E4D45]"
+                            style={{ width: `${pctBar}%` }}
+                          />
+                        </div>
                       </div>
-                      <div className="h-2 rounded-full bg-[#F1F4F6] overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-[#0E4D45]"
-                          style={{ width: `${pctBar}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-            </div>
-
-            {/* Integrated Included vs Excluded Scope */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-4 border-t border-[#E2E6EA] text-xs">
-              <div className="rounded-lg bg-[#F7F8F9] p-3.5 space-y-1">
-                <p className="font-semibold text-[#0E4D45]">Đã gồm trong khoảng ước</p>
-                <ul className="space-y-1 text-[#4A5560] list-disc pl-4">
-                  <li>Nhân công &amp; vật tư phổ thông theo checklist</li>
-                  <li>Phá dỡ liên quan &amp; vận chuyển xà bần cơ bản</li>
-                  <li>Dự phòng phát sinh &amp; điều phối (12–18%)</li>
-                </ul>
-              </div>
-              <div className="rounded-lg bg-[#F7F8F9] p-3.5 space-y-1">
-                <p className="font-semibold text-[#11181C]">Chưa gồm</p>
-                <ul className="space-y-1 text-[#4A5560] list-disc pl-4">
-                  <li>Nội thất rời, tủ bếp đóng mới, vật tư cao cấp</li>
-                  <li>Xây mới, cơi nới, giàn giáo cao tầng, xin phép</li>
-                  <li>VAT (nếu thợ tách riêng) &amp; kiểm định độc lập</li>
-                </ul>
+                    );
+                  })}
               </div>
             </div>
 
-            {/* Compact location & line-item methodology toggle */}
-            <div className="pt-3 border-t border-[#E2E6EA] space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <button
-                  type="button"
-                  aria-expanded={whyOpen}
-                  onClick={() => setWhyOpen((v) => !v)}
-                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0E4D45] hover:text-[#0A3A34] cursor-pointer"
-                >
-                  <span>Xem từng hạng mục &amp; cách tính</span>
-                  {whyOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                </button>
-                {result.location.accessFactor !== 1 ? (
-                  <span className="text-xs text-[#687582]">
-                    Điều kiện tiếp cận: ×{result.location.accessFactor.toLocaleString("vi-VN")}
-                  </span>
-                ) : null}
-              </div>
-
-              {whyOpen ? (
-                <div className="space-y-3 text-xs sm:text-sm text-[#4A5560]">
-                  <p className="leading-relaxed">
-                    Dùng đơn giá hiệu chỉnh từ {result.citations.length} bảng giá thợ công khai tại{" "}
-                    {result.location.rateCityLabel}, quy đổi đúng đơn vị (tường sơn ×2,2 sàn, bộ cửa, bộ thiết bị WC, mái/nứt cục bộ)
-                    {result.location.accessFactor !== 1
-                      ? ` và hệ số tiếp cận ×${result.location.accessFactor.toLocaleString("vi-VN")}`
-                      : ""}
-                    .
-                  </p>
-                  {result.location.notes.length > 0 ? (
-                    <p className="text-xs text-[#687582]">{result.location.notes[0]}</p>
-                  ) : null}
-                  <ul className="divide-y divide-[#E2E6EA] border border-[#E2E6EA] rounded-lg bg-[#F7F8F9]">
-                    {result.lines.map((l) => (
-                      <li
-                        key={l.id}
-                        className="px-3.5 py-2 flex items-center justify-between gap-3 text-xs"
-                      >
-                        <span className="text-[#11181C]">{l.label}</span>
-                        <span className="font-mono text-[#4A5560] whitespace-nowrap tabular-nums">
-                          {formatTrieu(l.p25)} – {formatTrieu(l.p75)} tr
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-            </div>
-          </section>
-
-          {/* Card 2: AI Second-Opinion Advisor */}
-          <AiConsultCard answers={answers} result={result} onToast={setToast} />
-        </div>
-
-        {/* Right Column: (3) Priority & Next Steps  +  (4) Verified Sources & Legal */}
-        <aside className="lg:col-span-5 space-y-6">
-          {/* Card 3: Consolidated Priority Split + Situation Advice + Next-Step Scripts */}
-          <section className="bg-white rounded-xl border border-[#E2E6EA] p-5 sm:p-6 space-y-5">
-            <h2 className="font-display text-xl font-semibold text-[#11181C]">
-              Ưu tiên &amp; bước tiếp theo
-            </h2>
-
-            {hasSituation(answers) ? (
-              <div className="rounded-lg bg-[#EAF3F1]/70 border border-[#0E4D45]/15 px-3.5 py-3 text-xs sm:text-sm text-[#11181C] leading-relaxed">
-                <span className="font-semibold text-[#0E4D45]">Theo hoàn cảnh của bạn: </span>
-                {sitTip}
-              </div>
-            ) : null}
-
+            {/* Priority Split (only rendered when there are concrete checklist lines) */}
             {split.before.length > 0 || split.defer.length > 0 ? (
-              <div className="space-y-4">
-                <div>
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-[#0E4D45] mb-2">
+              <div className="pt-5 border-t border-[#E2E6EA] grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="space-y-2.5">
+                  <h3 className="text-sm font-semibold text-[#0E4D45]">
                     Nên làm trước khi dọn vào
                   </h3>
                   {split.before.length === 0 ? (
-                    <p className="text-xs sm:text-sm text-[#687582]">
-                      Chưa có hạng mục nào cần xử lý gấp.
-                    </p>
+                    <p className="text-sm text-[#687582]">Chưa có hạng mục nào cần xử lý gấp.</p>
                   ) : (
                     <ul className="divide-y divide-[#E2E6EA] border-t border-b border-[#E2E6EA]">
                       {split.before.map((l) => (
                         <li
                           key={l.id}
-                          className="py-2 flex items-baseline justify-between gap-3 text-xs sm:text-sm"
+                          className="py-2 flex items-baseline justify-between gap-3 text-sm"
                         >
                           <span className="text-[#11181C]">{l.label}</span>
                           <span className="font-mono font-medium text-[#11181C] whitespace-nowrap tabular-nums">
@@ -453,15 +431,13 @@ export function ResultPage({
                 </div>
 
                 {split.defer.length > 0 ? (
-                  <div>
-                    <h3 className="text-xs font-semibold uppercase tracking-wide text-[#687582] mb-2">
-                      Có thể hoãn lại sau
-                    </h3>
+                  <div className="space-y-2.5">
+                    <h3 className="text-sm font-semibold text-[#4A5560]">Có thể hoãn lại sau</h3>
                     <ul className="divide-y divide-[#E2E6EA] border-t border-b border-[#E2E6EA]">
                       {split.defer.map((l) => (
                         <li
                           key={l.id}
-                          className="py-2 flex items-baseline justify-between gap-3 text-xs sm:text-sm"
+                          className="py-2 flex items-baseline justify-between gap-3 text-sm"
                         >
                           <span className="text-[#4A5560]">{l.label}</span>
                           <span className="font-mono text-[#4A5560] whitespace-nowrap tabular-nums">
@@ -475,107 +451,232 @@ export function ResultPage({
               </div>
             ) : null}
 
-            {/* Compact Scripts & Decision Trigger */}
-            <div className="pt-4 border-t border-[#E2E6EA] space-y-3">
-              <p className="text-xs font-semibold text-[#11181C]">Mẫu câu gửi thợ / chủ nhà</p>
-              <div className="grid grid-cols-2 gap-2">
-                {PROMPTS.map((p) => {
-                  const active = prompt === p;
-                  return (
-                    <button
-                      key={p}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => {
-                        setPrompt(p);
-                        setScriptCopied(false);
-                        if (p === "Xem căn khác") onFresh();
-                      }}
-                      className={`min-h-[38px] px-3 py-1.5 rounded-lg border text-left text-xs font-medium transition-colors cursor-pointer ${
-                        active
-                          ? "border-[#0E4D45] bg-[#EAF3F1] text-[#0E4D45] font-semibold"
-                          : "border-[#E2E6EA] bg-white text-[#4A5560] hover:border-[#CBD2D9] hover:text-[#11181C]"
-                      }`}
-                    >
-                      {p}
-                    </button>
-                  );
-                })}
+            {/* Concise Situation Note (only when user filled buyer context) */}
+            {hasSituation(answers) ? (
+              <div className="pt-5 border-t border-[#E2E6EA]">
+                <p className="text-sm text-[#11181C] leading-relaxed">
+                  <span className="font-semibold text-[#0E4D45]">Gợi ý theo hoàn cảnh: </span>
+                  {sitTip}
+                </p>
               </div>
+            ) : null}
 
-              {prompt !== "Xem căn khác" ? (
-                <div className="rounded-lg bg-[#F7F8F9] border border-[#E2E6EA] p-3.5 space-y-2.5">
-                  <p className="text-xs sm:text-sm text-[#11181C] leading-relaxed">
-                    “{activeScript}”
-                  </p>
-                  <div className="flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setActionOpen(true)}
-                      className="text-xs font-medium text-[#687582] hover:text-[#11181C] underline underline-offset-2 cursor-pointer"
-                    >
-                      Ghi nhận tôi đã làm gì
-                    </button>
-                    <button
-                      type="button"
-                      onClick={copyScript}
-                      className="min-h-[34px] px-3 rounded-md border border-[#CBD2D9] bg-white hover:bg-[#F1F4F6] text-xs font-medium text-[#11181C] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-                    >
-                      {scriptCopied ? (
-                        <Check className="w-3.5 h-3.5 text-[#0E4D45]" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5" />
-                      )}
-                      <span>{scriptCopied ? "Đã chép" : "Chép câu"}</span>
-                    </button>
+            {/* Single Quiet Disclosure for Methodology, Scope & Verified Sources */}
+            <div className="pt-4 border-t border-[#E2E6EA] space-y-4">
+              <button
+                type="button"
+                aria-expanded={refOpen}
+                onClick={() => setRefOpen((v) => !v)}
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0E4D45] hover:text-[#0A3A34] cursor-pointer"
+              >
+                <span>
+                  {refOpen
+                    ? "Thu gọn chi tiết từng mục, phạm vi & nguồn đơn giá"
+                    : `Xem chi tiết từng hạng mục, phạm vi đã gồm & ${result.citations.length} nguồn đơn giá (${result.location.rateCityLabel})`}
+                </span>
+                {refOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              </button>
+
+              {refOpen ? (
+                <div className="space-y-5 text-sm text-[#4A5560]">
+                  {/* Line-by-line breakdown */}
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold text-[#11181C]">Chi tiết từng hạng mục</p>
+                    <ul className="divide-y divide-[#E2E6EA] border-t border-b border-[#E2E6EA]">
+                      {result.lines.map((l) => (
+                        <li
+                          key={l.id}
+                          className="py-2 flex items-center justify-between gap-3 text-xs sm:text-sm"
+                        >
+                          <span className="text-[#11181C]">{l.label}</span>
+                          <span className="font-mono text-[#4A5560] whitespace-nowrap tabular-nums">
+                            {formatTrieu(l.p25)} – {formatTrieu(l.p75)} tr
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  {/* Scope Included vs Excluded */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 text-xs sm:text-sm">
+                    <div className="space-y-1.5">
+                      <p className="font-semibold text-[#0E4D45]">Đã gồm trong khoảng ước</p>
+                      <ul className="space-y-1 list-disc pl-4">
+                        <li>Nhân công &amp; vật tư phổ thông theo checklist</li>
+                        <li>Phá dỡ liên quan &amp; vận chuyển xà bần cơ bản</li>
+                        <li>Dự phòng phát sinh &amp; điều phối (12–18%)</li>
+                      </ul>
+                    </div>
+                    <div className="space-y-1.5">
+                      <p className="font-semibold text-[#11181C]">Chưa gồm</p>
+                      <ul className="space-y-1 list-disc pl-4">
+                        <li>Nội thất rời, tủ bếp đóng mới, vật tư cao cấp</li>
+                        <li>Nâng nền, xây mới, cơi nới, xin phép xây dựng</li>
+                        <li>VAT (nếu tách riêng) &amp; kiểm định độc lập</li>
+                      </ul>
+                    </div>
+                  </div>
+
+                  {/* Verified Reference Sources */}
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold text-[#11181C]">
+                      Nguồn bảng giá tham khảo tại {result.location.rateCityLabel}
+                    </p>
+                    <ul className="divide-y divide-[#E2E6EA] border-t border-b border-[#E2E6EA]">
+                      {result.citations.map((src) => (
+                        <li key={src.url}>
+                          <a
+                            href={src.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="py-2.5 flex items-center justify-between gap-3 hover:text-[#0E4D45] transition-colors group"
+                          >
+                            <div className="min-w-0">
+                              <span className="text-xs sm:text-sm font-medium text-[#11181C] group-hover:text-[#0E4D45]">
+                                {src.name}
+                              </span>
+                              <span className="text-xs text-[#687582]"> · {src.note}</span>
+                            </div>
+                            <ExternalLink
+                              className="w-3.5 h-3.5 text-[#687582] group-hover:text-[#0E4D45] shrink-0"
+                              aria-hidden="true"
+                            />
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 </div>
               ) : null}
             </div>
           </section>
 
-          {/* Card 4: Verified Reference Sources + Legal Reminder */}
-          <section className="bg-white rounded-xl border border-[#E2E6EA] p-5 sm:p-6 space-y-4">
-            <div className="space-y-1">
-              <h2 className="font-display text-lg font-semibold text-[#11181C]">
-                Nguồn đơn giá ({result.location.rateCityLabel}) &amp; lưu ý
-              </h2>
-              <p className="text-xs text-[#687582] leading-relaxed">
-                Đối chiếu từ bảng giá công khai tại {result.location.rateCityLabel} — chỉ dùng tham khảo, không thay báo giá thi công.
+          {/* Natural Next-Step Bridge to Tab 2 */}
+          <div className="rounded-xl bg-white border border-[#E2E6EA] px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <Sparkles className="w-4 h-4 text-[#0E4D45] shrink-0 mt-1" />
+              <p className="text-sm text-[#4A5560]">
+                <span className="font-semibold text-[#11181C]">Có hạng mục ngoài checklist?</span>{" "}
+                Như nâng nền tầng trệt, làm tủ bếp, đập tường hay muốn gửi ảnh cho AI soi rủi ro.
               </p>
             </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab("ai")}
+              className="min-h-[40px] px-4 rounded-lg border border-[#0E4D45] text-[#0E4D45] hover:bg-[#EAF3F1] text-sm font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            >
+              <span>Mở hỏi AI &amp; tính thêm</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      ) : null}
 
-            <ul className="divide-y divide-[#E2E6EA] border border-[#E2E6EA] rounded-lg bg-[#F7F8F9]">
-              {result.citations.map((src) => (
-                <li key={src.url}>
-                  <a
-                    href={src.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-[#EAF3F1]/60 transition-colors group"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs sm:text-sm font-medium text-[#11181C] group-hover:text-[#0E4D45] truncate">
-                        {src.name}
-                      </p>
-                      <p className="text-[11px] text-[#687582] truncate">{src.note}</p>
-                    </div>
-                    <ExternalLink
-                      className="w-3.5 h-3.5 text-[#687582] group-hover:text-[#0E4D45] shrink-0"
-                      aria-hidden="true"
-                    />
-                  </a>
-                </li>
-              ))}
-            </ul>
-
-            <p className="pt-3 border-t border-[#E2E6EA] text-xs text-[#687582] leading-relaxed">
-              <span className="font-semibold text-[#11181C]">Nhắc pháp lý: </span>
-              Trước khi đặt cọc, tự đối chiếu sổ gốc, thông tin chủ sở hữu, tình trạng thế chấp và quy hoạch tại cơ quan/văn phòng công chứng — công cụ này không thay tư vấn pháp lý.
-            </p>
-          </section>
-        </aside>
+      {/* TAB 2: AI ADVISOR & OFF-CHECKLIST RE-ESTIMATE (Kept mounted to preserve state across tabs) */}
+      <div className={activeTab === "ai" ? "block" : "hidden"}>
+        <AiConsultCard
+          answers={answers}
+          result={result}
+          onToast={setToast}
+          onExtraEstimateChange={setExtraEstimate}
+        />
       </div>
+
+      {/* TAB 3: NEGOTIATION SCRIPTS, QUOTE COMPARE & LEGAL CHECK */}
+      {activeTab === "negotiate" ? (
+        <section className="bg-white rounded-xl border border-[#E2E6EA] p-5 sm:p-7 space-y-6">
+          <div className="space-y-1">
+            <h2 className="font-display text-xl font-semibold text-[#11181C]">
+              Chuẩn bị trao đổi với thợ hoặc chủ nhà
+            </h2>
+            <p className="text-sm text-[#4A5560]">
+              Chọn nhanh tình huống để sao chép mẫu câu theo khoảng dự trù{" "}
+              <span className="font-mono font-semibold text-[#11181C] tabular-nums">
+                {formatTrieu(displayMinVnd)}–{formatTrieu(displayMaxVnd)} triệu
+              </span>
+              .
+            </p>
+          </div>
+
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {PROMPTS.map((p) => {
+                const active = prompt === p;
+                return (
+                  <button
+                    key={p}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setPrompt(p);
+                      setScriptCopied(false);
+                      if (p === "Xem căn khác") onFresh();
+                    }}
+                    className={`min-h-[42px] px-3 py-1.5 rounded-lg border text-center text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
+                      active
+                        ? "border-[#0E4D45] bg-[#EAF3F1] text-[#0E4D45] font-semibold"
+                        : "border-[#E2E6EA] bg-white text-[#4A5560] hover:border-[#CBD2D9] hover:text-[#11181C]"
+                    }`}
+                  >
+                    {p}
+                  </button>
+                );
+              })}
+            </div>
+
+            {prompt !== "Xem căn khác" ? (
+              <div className="rounded-lg bg-[#F7F8F9] border border-[#E2E6EA] p-4 space-y-3">
+                <p className="text-sm text-[#11181C] leading-relaxed">“{activeScript}”</p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setActionOpen(true)}
+                    className="text-xs sm:text-sm font-medium text-[#687582] hover:text-[#11181C] underline underline-offset-2 cursor-pointer"
+                  >
+                    Ghi nhận quyết định của bạn
+                  </button>
+                  <button
+                    type="button"
+                    onClick={copyScript}
+                    className="min-h-[38px] px-3.5 rounded-lg border border-[#CBD2D9] bg-white hover:bg-[#F1F4F6] text-xs sm:text-sm font-medium text-[#11181C] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  >
+                    {scriptCopied ? (
+                      <Check className="w-3.5 h-3.5 text-[#0E4D45]" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    <span>{scriptCopied ? "Đã chép câu" : "Chép mẫu câu"}</span>
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          <div className="pt-5 border-t border-[#E2E6EA] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <p className="text-sm font-semibold text-[#11181C]">Đã nhận báo giá từ đội thợ?</p>
+              <p className="text-xs sm:text-sm text-[#4A5560]">
+                Nhập số tiền thợ báo để đối chiếu xem đang cao hay thấp hơn khoảng ước tính.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setQuoteOpen(true)}
+              className="min-h-[42px] px-4 rounded-lg bg-[#0E4D45] hover:bg-[#0A3A34] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            >
+              <Scale className="w-4 h-4" />
+              <span>So với báo giá thợ</span>
+            </button>
+          </div>
+
+          <div className="pt-5 border-t border-[#E2E6EA]">
+            <p className="text-xs sm:text-sm text-[#4A5560] leading-relaxed">
+              <span className="font-semibold text-[#11181C]">Nhắc pháp lý trước khi đặt cọc: </span>
+              Luôn tự đối chiếu sổ gốc, thông tin chủ sở hữu, tình trạng thế chấp và quy hoạch tại cơ quan/văn phòng công chứng — công cụ này chỉ ước tính chi phí sửa chữa, không thay tư vấn pháp lý.
+            </p>
+          </div>
+        </section>
+      ) : null}
 
       {quoteOpen ? (
         <QuoteCompareModal
@@ -633,7 +734,7 @@ export function ResultPage({
                 value={actionDetail}
                 onChange={(e) => setActionDetail(e.target.value)}
                 placeholder="Ví dụ: Đã gửi khoảng ước tính cho chủ nhà qua Zalo và xin giảm 80 triệu"
-                className="w-full p-3 rounded-lg border border-[#CBD2D9] focus:border-[#0E4D45] text-sm text-[#11181C] placeholder:text-[#9AA5B1]"
+                className="w-full p-3 rounded-lg border border-[#CBD2D9] focus:border-[#0E4D45] text-base sm:text-sm text-[#11181C] placeholder:text-[#9AA5B1]"
               />
             </div>
 

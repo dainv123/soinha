@@ -211,7 +211,7 @@ export function CompareHomesModal({
                         setDraftPrices((prev) => ({ ...prev, [item.home.id]: val }));
                         onUpdateAskingPrice(item.home.id, parseAskingPriceTy(val));
                       }}
-                      className="w-full h-7 px-2 rounded border border-[#CBD2D9] focus:border-[#0E4D45] bg-white font-mono text-xs text-[#11181C] tabular-nums"
+                      className="w-full h-10 sm:h-8 px-2.5 rounded border border-[#CBD2D9] focus:border-[#0E4D45] bg-white font-mono text-base sm:text-xs text-[#11181C] tabular-nums"
                     />
                   </div>
                 </div>

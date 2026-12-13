@@ -178,7 +178,7 @@ export function QuoteCompareModal({
             onChange={(e) => onRawChange(e.target.value)}
             placeholder={unit === "trieu" ? "Ví dụ: 120 hoặc 6,5" : "Ví dụ: 120.000.000"}
             aria-describedby="quote-hint"
-            className="w-full h-11 px-3.5 rounded-lg border border-[#CBD2D9] focus:border-[#0E4D45] bg-white text-base font-mono tabular-nums text-[#11181C] placeholder:font-sans placeholder:text-[#9AA5B1]"
+            className="w-full h-12 sm:h-11 px-3.5 rounded-lg border border-[#CBD2D9] focus:border-[#0E4D45] bg-white text-base font-mono tabular-nums text-[#11181C] placeholder:font-sans placeholder:text-[#9AA5B1]"
           />
           <p id="quote-hint" className="mt-1.5 text-xs text-[#687582]">
             {previewVnd && Number.isFinite(previewVnd) && previewVnd > 0
@@ -198,7 +198,7 @@ export function QuoteCompareModal({
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder="Ví dụ: Đội thợ anh Hùng báo trọn gói chưa gồm tủ bếp"
-            className="w-full h-10 px-3.5 rounded-lg border border-[#CBD2D9] focus:border-[#0E4D45] bg-white text-sm text-[#11181C] placeholder:text-[#9AA5B1]"
+            className="w-full h-12 sm:h-10 px-3.5 rounded-lg border border-[#CBD2D9] focus:border-[#0E4D45] bg-white text-base sm:text-sm text-[#11181C] placeholder:text-[#9AA5B1]"
           />
         </div>
 
@@ -359,7 +359,7 @@ export function QuoteCompareModal({
                           });
                         }}
                         placeholder={unit === "trieu" ? "Số triệu" : "Số đồng"}
-                        className="w-full h-9 px-3 rounded-md border border-[#CBD2D9] bg-white text-sm font-mono tabular-nums"
+                        className="w-full h-11 sm:h-9 px-3 rounded-md border border-[#CBD2D9] bg-white text-base sm:text-sm font-mono tabular-nums"
                       />
                     </div>
                   );
