@@ -22,6 +22,7 @@ import {
   resetAiGuardForTests,
   setCachedConsult,
 } from "../server/aiGuard.ts";
+import { buildSafePosthogUpstreamUrl, isAllowedSameOrigin } from "../server/originGuard.ts";
 
 function baseHn() {
   return {
@@ -456,5 +457,65 @@ describe("savedHomes helpers & AI quota guard", () => {
       photos: [{ mimeType: "image/jpeg", data: "AAAA" }],
     });
     assert.equal(photoKey, null);
+  });
+
+  it("enforces same-origin host checks and blocks invalid PostHog proxy paths", () => {
+    const host = "soinha.daidev.workers.dev";
+    assert.equal(
+      isAllowedSameOrigin({
+        requestHost: host,
+        origin: "https://soinha.daidev.workers.dev",
+        requireSameOriginHeader: true,
+      }),
+      true,
+    );
+    assert.equal(
+      isAllowedSameOrigin({
+        requestHost: host,
+        referer: "https://soinha.daidev.workers.dev/",
+        requireSameOriginHeader: true,
+      }),
+      true,
+    );
+    assert.equal(
+      isAllowedSameOrigin({
+        requestHost: host,
+        secFetchSite: "same-origin",
+        requireSameOriginHeader: true,
+      }),
+      true,
+    );
+    assert.equal(
+      isAllowedSameOrigin({
+        requestHost: host,
+        origin: "https://evil-site.example",
+        requireSameOriginHeader: true,
+      }),
+      false,
+    );
+    assert.equal(
+      isAllowedSameOrigin({
+        requestHost: host,
+        secFetchSite: "cross-site",
+        origin: "https://soinha.daidev.workers.dev",
+        requireSameOriginHeader: true,
+      }),
+      false,
+    );
+    assert.equal(
+      isAllowedSameOrigin({
+        requestHost: host,
+        requireSameOriginHeader: true,
+      }),
+      false,
+    );
+
+    const staticUrl = buildSafePosthogUpstreamUrl("/static/recorder.js", "", "https://us.i.posthog.com");
+    assert.equal(staticUrl?.url, "https://us-assets.i.posthog.com/static/recorder.js");
+    assert.equal(staticUrl?.isStatic, true);
+
+    assert.equal(buildSafePosthogUpstreamUrl("//evil.com/x", ""), null);
+    assert.equal(buildSafePosthogUpstreamUrl("/../secret", ""), null);
+    assert.equal(buildSafePosthogUpstreamUrl("/@evil.com", ""), null);
   });
 });

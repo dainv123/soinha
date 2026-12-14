@@ -9,6 +9,7 @@ import {
   validateConsultRequest,
 } from "./src/server/aiConsult";
 import { buildConsultCacheKey, checkAiRateLimit, getCachedConsult } from "./src/server/aiGuard";
+import { buildSafePosthogUpstreamUrl, isAllowedSameOrigin } from "./src/server/originGuard";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -23,11 +24,31 @@ function getClientIp(req: express.Request): string {
   return req.ip || "local";
 }
 
+function checkExpressSameOrigin(req: express.Request, requireHeader: boolean): boolean {
+  const xfHost = req.headers["x-forwarded-host"];
+  const host =
+    (typeof xfHost === "string" && xfHost.split(",")[0].trim()) ||
+    (typeof req.headers.host === "string" ? req.headers.host : "");
+  return isAllowedSameOrigin({
+    requestHost: host,
+    origin: typeof req.headers.origin === "string" ? req.headers.origin : null,
+    referer: typeof req.headers.referer === "string" ? req.headers.referer : null,
+    secFetchSite:
+      typeof req.headers["sec-fetch-site"] === "string" ? req.headers["sec-fetch-site"] : null,
+    allowedOriginsEnv: process.env.ALLOWED_ORIGINS,
+    requireSameOriginHeader: requireHeader,
+  });
+}
+
 async function startServer() {
   const app = express();
 
   // First-party PostHog reverse proxy (placed before express.json so compressed/text payloads pass through intact)
   app.use("/api/ph", express.raw({ type: "*/*", limit: "2mb" }), async (req, res) => {
+    if (!checkExpressSameOrigin(req, IS_PROD)) {
+      res.status(403).json({ error: "Nguồn truy cập không hợp lệ." });
+      return;
+    }
     if (req.method === "OPTIONS") {
       res.status(204).end();
       return;
@@ -37,17 +58,15 @@ async function startServer() {
       process.env.VITE_POSTHOG_HOST ||
       "https://us.i.posthog.com"
     ).trim();
-    const isEu = posthogHost.includes("eu.");
-    const subPath = req.url || "/";
-    const isStatic = subPath.startsWith("/static/");
-    const upstreamHost = isStatic
-      ? isEu
-        ? "eu-assets.i.posthog.com"
-        : "us-assets.i.posthog.com"
-      : isEu
-        ? "eu.i.posthog.com"
-        : "us.i.posthog.com";
-    const upstreamUrl = `https://${upstreamHost}${subPath}`;
+    const rawUrl = req.url || "/";
+    const qIdx = rawUrl.indexOf("?");
+    const subPath = qIdx >= 0 ? rawUrl.slice(0, qIdx) : rawUrl;
+    const search = qIdx >= 0 ? rawUrl.slice(qIdx) : "";
+    const upstream = buildSafePosthogUpstreamUrl(subPath, search, posthogHost);
+    if (!upstream) {
+      res.status(400).json({ error: "Đường dẫn không hợp lệ." });
+      return;
+    }
 
     try {
       const fwdHeaders: Record<string, string> = {};
@@ -58,7 +77,7 @@ async function startServer() {
 
       const hasBody = req.method !== "GET" && req.method !== "HEAD";
       const bodyBuf = hasBody && Buffer.isBuffer(req.body) ? req.body : undefined;
-      const upstreamRes = await fetch(upstreamUrl, {
+      const upstreamRes = await fetch(upstream.url, {
         method: req.method,
         headers: fwdHeaders,
         body: bodyBuf ? new Uint8Array(bodyBuf) : undefined,
@@ -66,7 +85,7 @@ async function startServer() {
 
       const ct = upstreamRes.headers.get("content-type");
       if (ct) res.setHeader("Content-Type", ct);
-      res.setHeader("Cache-Control", isStatic ? "public, max-age=86400" : "no-store");
+      res.setHeader("Cache-Control", upstream.isStatic ? "public, max-age=86400" : "no-store");
       const out = Buffer.from(await upstreamRes.arrayBuffer());
       res.status(upstreamRes.status).send(out);
     } catch {
@@ -76,7 +95,11 @@ async function startServer() {
 
   app.use(express.json({ limit: "2mb" }));
 
-  app.get("/api/public-config", (_req, res) => {
+  app.get("/api/public-config", (req, res) => {
+    if (!checkExpressSameOrigin(req, IS_PROD)) {
+      res.status(403).json({ error: "Nguồn truy cập không hợp lệ." });
+      return;
+    }
     const posthogKey = (
       process.env.POSTHOG_KEY ||
       process.env.VITE_POSTHOG_KEY ||
@@ -92,6 +115,10 @@ async function startServer() {
   });
 
   app.post("/api/ai-consult", async (req, res) => {
+    if (!checkExpressSameOrigin(req, IS_PROD)) {
+      res.status(403).json({ error: "Nguồn truy cập không hợp lệ." });
+      return;
+    }
     const validated = validateConsultRequest(req.body);
     if (!validated.ok) {
       res.status(400).json({ error: validated.error });

@@ -4,12 +4,14 @@ import {
   validateConsultRequest,
 } from "./src/server/aiConsult";
 import { buildConsultCacheKey, checkAiRateLimit, getCachedConsult } from "./src/server/aiGuard";
+import { buildSafePosthogUpstreamUrl, isAllowedSameOrigin } from "./src/server/originGuard";
 
 interface WorkerEnv {
   GEMINI_API_KEY?: string;
   GEMINI_MODEL?: string;
   POSTHOG_KEY?: string;
   POSTHOG_HOST?: string;
+  ALLOWED_ORIGINS?: string;
   ASSETS: {
     fetch(request: Request): Promise<Response>;
   };
@@ -38,6 +40,24 @@ function getWorkerClientIp(request: Request): string {
   return "worker-client";
 }
 
+function checkWorkerSameOrigin(
+  request: Request,
+  url: URL,
+  env: WorkerEnv,
+  requireSameOriginHeader: boolean,
+): boolean {
+  const requestHost =
+    request.headers.get("X-Forwarded-Host") || request.headers.get("Host") || url.host;
+  return isAllowedSameOrigin({
+    requestHost,
+    origin: request.headers.get("Origin"),
+    referer: request.headers.get("Referer"),
+    secFetchSite: request.headers.get("Sec-Fetch-Site"),
+    allowedOriginsEnv: env.ALLOWED_ORIGINS,
+    requireSameOriginHeader,
+  });
+}
+
 export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
@@ -46,31 +66,26 @@ export default {
       if (request.method !== "GET") {
         return jsonResponse({ error: "Chỉ hỗ trợ phương thức GET." }, 405);
       }
+      if (!checkWorkerSameOrigin(request, url, env, true)) {
+        return jsonResponse({ error: "Nguồn truy cập không hợp lệ." }, 403);
+      }
       const posthogKey = (env.POSTHOG_KEY || "").trim();
       const posthogHost = (env.POSTHOG_HOST || "https://us.i.posthog.com").trim();
-      return jsonResponse(
-        { posthogKey, posthogHost },
-        200,
-        { "Cache-Control": "no-store" },
-      );
+      return jsonResponse({ posthogKey, posthogHost }, 200, { "Cache-Control": "no-store" });
     }
 
     if (url.pathname === "/api/ph" || url.pathname.startsWith("/api/ph/")) {
+      if (!checkWorkerSameOrigin(request, url, env, true)) {
+        return jsonResponse({ error: "Nguồn truy cập không hợp lệ." }, 403);
+      }
       if (request.method === "OPTIONS") {
         return new Response(null, { status: 204 });
       }
-      const posthogHost = (env.POSTHOG_HOST || "https://us.i.posthog.com").trim();
-      const isEu = posthogHost.includes("eu.");
       const subPath = url.pathname.slice("/api/ph".length) || "/";
-      const isStatic = subPath.startsWith("/static/");
-      const upstreamHost = isStatic
-        ? isEu
-          ? "eu-assets.i.posthog.com"
-          : "us-assets.i.posthog.com"
-        : isEu
-          ? "eu.i.posthog.com"
-          : "us.i.posthog.com";
-      const upstreamUrl = `https://${upstreamHost}${subPath}${url.search}`;
+      const upstream = buildSafePosthogUpstreamUrl(subPath, url.search, env.POSTHOG_HOST);
+      if (!upstream) {
+        return jsonResponse({ error: "Đường dẫn không hợp lệ." }, 400);
+      }
 
       const fwdHeaders = new Headers();
       for (const name of ["content-type", "content-encoding", "accept", "user-agent"]) {
@@ -78,7 +93,7 @@ export default {
         if (val) fwdHeaders.set(name, val);
       }
 
-      const upstreamRes = await fetch(upstreamUrl, {
+      const upstreamRes = await fetch(upstream.url, {
         method: request.method,
         headers: fwdHeaders,
         body: request.method === "GET" || request.method === "HEAD" ? undefined : request.body,
@@ -87,11 +102,7 @@ export default {
       const resHeaders = new Headers();
       const ct = upstreamRes.headers.get("content-type");
       if (ct) resHeaders.set("content-type", ct);
-      if (isStatic) {
-        resHeaders.set("cache-control", "public, max-age=86400");
-      } else {
-        resHeaders.set("cache-control", "no-store");
-      }
+      resHeaders.set("cache-control", upstream.isStatic ? "public, max-age=86400" : "no-store");
 
       return new Response(upstreamRes.body, {
         status: upstreamRes.status,
@@ -102,6 +113,9 @@ export default {
     if (url.pathname === "/api/ai-consult") {
       if (request.method !== "POST") {
         return jsonResponse({ error: "Chỉ hỗ trợ phương thức POST." }, 405);
+      }
+      if (!checkWorkerSameOrigin(request, url, env, true)) {
+        return jsonResponse({ error: "Nguồn truy cập không hợp lệ." }, 403);
       }
 
       let rawBody: unknown;
