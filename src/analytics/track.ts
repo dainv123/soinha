@@ -11,9 +11,11 @@ const pendingQueue: QueuedEvent[] = [];
 
 function startPosthog(apiKey: string, apiHost: string) {
   if (initialized || !apiKey) return;
+  const uiHost = apiHost.includes("eu.") ? "https://eu.posthog.com" : "https://us.posthog.com";
   posthog.init(apiKey, {
-    api_host: apiHost || "https://us.i.posthog.com",
-    person_profiles: "identified_only",
+    api_host: "/api/ph",
+    ui_host: uiHost,
+    person_profiles: "always",
     capture_pageview: true,
     capture_pageleave: true,
     autocapture: true,
@@ -53,7 +55,7 @@ export function initAnalytics(): void {
     return;
   }
 
-  void fetch("/api/public-config", { cache: "default" })
+  void fetch("/api/public-config", { cache: "no-store" })
     .then((res) => (res.ok ? res.json() : null))
     .then((data: { posthogKey?: string; posthogHost?: string } | null) => {
       const key = data?.posthogKey?.trim() || "";

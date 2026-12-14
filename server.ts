@@ -25,6 +25,55 @@ function getClientIp(req: express.Request): string {
 
 async function startServer() {
   const app = express();
+
+  // First-party PostHog reverse proxy (placed before express.json so compressed/text payloads pass through intact)
+  app.use("/api/ph", express.raw({ type: "*/*", limit: "2mb" }), async (req, res) => {
+    if (req.method === "OPTIONS") {
+      res.status(204).end();
+      return;
+    }
+    const posthogHost = (
+      process.env.POSTHOG_HOST ||
+      process.env.VITE_POSTHOG_HOST ||
+      "https://us.i.posthog.com"
+    ).trim();
+    const isEu = posthogHost.includes("eu.");
+    const subPath = req.url || "/";
+    const isStatic = subPath.startsWith("/static/");
+    const upstreamHost = isStatic
+      ? isEu
+        ? "eu-assets.i.posthog.com"
+        : "us-assets.i.posthog.com"
+      : isEu
+        ? "eu.i.posthog.com"
+        : "us.i.posthog.com";
+    const upstreamUrl = `https://${upstreamHost}${subPath}`;
+
+    try {
+      const fwdHeaders: Record<string, string> = {};
+      for (const name of ["content-type", "content-encoding", "accept", "user-agent"]) {
+        const val = req.headers[name];
+        if (typeof val === "string" && val) fwdHeaders[name] = val;
+      }
+
+      const hasBody = req.method !== "GET" && req.method !== "HEAD";
+      const bodyBuf = hasBody && Buffer.isBuffer(req.body) ? req.body : undefined;
+      const upstreamRes = await fetch(upstreamUrl, {
+        method: req.method,
+        headers: fwdHeaders,
+        body: bodyBuf ? new Uint8Array(bodyBuf) : undefined,
+      });
+
+      const ct = upstreamRes.headers.get("content-type");
+      if (ct) res.setHeader("Content-Type", ct);
+      res.setHeader("Cache-Control", isStatic ? "public, max-age=86400" : "no-store");
+      const out = Buffer.from(await upstreamRes.arrayBuffer());
+      res.status(upstreamRes.status).send(out);
+    } catch {
+      res.status(502).json({ error: "Analytics proxy error" });
+    }
+  });
+
   app.use(express.json({ limit: "2mb" }));
 
   app.get("/api/public-config", (_req, res) => {
@@ -38,7 +87,7 @@ async function startServer() {
       process.env.VITE_POSTHOG_HOST ||
       "https://us.i.posthog.com"
     ).trim();
-    res.setHeader("Cache-Control", "public, max-age=300");
+    res.setHeader("Cache-Control", "no-store");
     res.json({ posthogKey, posthogHost });
   });
 

@@ -51,8 +51,52 @@ export default {
       return jsonResponse(
         { posthogKey, posthogHost },
         200,
-        { "Cache-Control": "public, max-age=300" },
+        { "Cache-Control": "no-store" },
       );
+    }
+
+    if (url.pathname === "/api/ph" || url.pathname.startsWith("/api/ph/")) {
+      if (request.method === "OPTIONS") {
+        return new Response(null, { status: 204 });
+      }
+      const posthogHost = (env.POSTHOG_HOST || "https://us.i.posthog.com").trim();
+      const isEu = posthogHost.includes("eu.");
+      const subPath = url.pathname.slice("/api/ph".length) || "/";
+      const isStatic = subPath.startsWith("/static/");
+      const upstreamHost = isStatic
+        ? isEu
+          ? "eu-assets.i.posthog.com"
+          : "us-assets.i.posthog.com"
+        : isEu
+          ? "eu.i.posthog.com"
+          : "us.i.posthog.com";
+      const upstreamUrl = `https://${upstreamHost}${subPath}${url.search}`;
+
+      const fwdHeaders = new Headers();
+      for (const name of ["content-type", "content-encoding", "accept", "user-agent"]) {
+        const val = request.headers.get(name);
+        if (val) fwdHeaders.set(name, val);
+      }
+
+      const upstreamRes = await fetch(upstreamUrl, {
+        method: request.method,
+        headers: fwdHeaders,
+        body: request.method === "GET" || request.method === "HEAD" ? undefined : request.body,
+      });
+
+      const resHeaders = new Headers();
+      const ct = upstreamRes.headers.get("content-type");
+      if (ct) resHeaders.set("content-type", ct);
+      if (isStatic) {
+        resHeaders.set("cache-control", "public, max-age=86400");
+      } else {
+        resHeaders.set("cache-control", "no-store");
+      }
+
+      return new Response(upstreamRes.body, {
+        status: upstreamRes.status,
+        headers: resHeaders,
+      });
     }
 
     if (url.pathname === "/api/ai-consult") {
