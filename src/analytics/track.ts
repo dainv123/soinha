@@ -1,6 +1,79 @@
-/** Lightweight client-side analytics hook (no external network leakage). */
+import posthog from "posthog-js";
+
+type QueuedEvent = {
+  event: string;
+  payload?: Record<string, unknown>;
+};
+
+let initialized = false;
+let initStarted = false;
+const pendingQueue: QueuedEvent[] = [];
+
+function startPosthog(apiKey: string, apiHost: string) {
+  if (initialized || !apiKey) return;
+  posthog.init(apiKey, {
+    api_host: apiHost || "https://us.i.posthog.com",
+    person_profiles: "identified_only",
+    capture_pageview: true,
+    capture_pageleave: true,
+    autocapture: true,
+    session_recording: {
+      maskAllInputs: false,
+      maskInputOptions: {
+        password: true,
+      },
+    },
+  });
+  initialized = true;
+
+  while (pendingQueue.length > 0) {
+    const next = pendingQueue.shift();
+    if (next) {
+      posthog.capture(next.event, next.payload);
+    }
+  }
+}
+
+/**
+ * Initializes PostHog analytics using either build-time VITE_POSTHOG_KEY
+ * or runtime config from /api/public-config (Cloudflare Workers / Express env).
+ * Safe no-op if no PostHog key is configured.
+ */
+export function initAnalytics(): void {
+  if (typeof window === "undefined" || initStarted) return;
+  initStarted = true;
+
+  const buildKey = (import.meta.env.VITE_POSTHOG_KEY as string | undefined)?.trim() || "";
+  const buildHost =
+    (import.meta.env.VITE_POSTHOG_HOST as string | undefined)?.trim() ||
+    "https://us.i.posthog.com";
+
+  if (buildKey) {
+    startPosthog(buildKey, buildHost);
+    return;
+  }
+
+  void fetch("/api/public-config", { cache: "default" })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((data: { posthogKey?: string; posthogHost?: string } | null) => {
+      const key = data?.posthogKey?.trim() || "";
+      const host = data?.posthogHost?.trim() || "https://us.i.posthog.com";
+      if (key) {
+        startPosthog(key, host);
+      } else {
+        // Clear pending queue when analytics is not configured
+        pendingQueue.length = 0;
+      }
+    })
+    .catch(() => {
+      pendingQueue.length = 0;
+    });
+}
+
+/** Records a client-side feature event locally and forwards it to PostHog when enabled. */
 export function track(event: string, payload?: Record<string, unknown>): void {
   if (typeof window === "undefined") return;
+
   try {
     const key = "home_cost_events_v1";
     const raw = sessionStorage.getItem(key);
@@ -11,5 +84,11 @@ export function track(event: string, payload?: Record<string, unknown>): void {
     sessionStorage.setItem(key, JSON.stringify(list.slice(-50)));
   } catch {
     // ignore storage errors
+  }
+
+  if (initialized) {
+    posthog.capture(event, payload);
+  } else if (initStarted && pendingQueue.length < 40) {
+    pendingQueue.push({ event, payload });
   }
 }

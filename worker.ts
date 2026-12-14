@@ -8,6 +8,8 @@ import { buildConsultCacheKey, checkAiRateLimit, getCachedConsult } from "./src/
 interface WorkerEnv {
   GEMINI_API_KEY?: string;
   GEMINI_MODEL?: string;
+  POSTHOG_KEY?: string;
+  POSTHOG_HOST?: string;
   ASSETS: {
     fetch(request: Request): Promise<Response>;
   };
@@ -39,6 +41,19 @@ function getWorkerClientIp(request: Request): string {
 export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
+
+    if (url.pathname === "/api/public-config") {
+      if (request.method !== "GET") {
+        return jsonResponse({ error: "Chỉ hỗ trợ phương thức GET." }, 405);
+      }
+      const posthogKey = (env.POSTHOG_KEY || "").trim();
+      const posthogHost = (env.POSTHOG_HOST || "https://us.i.posthog.com").trim();
+      return jsonResponse(
+        { posthogKey, posthogHost },
+        200,
+        { "Cache-Control": "public, max-age=300" },
+      );
+    }
 
     if (url.pathname === "/api/ai-consult") {
       if (request.method !== "POST") {

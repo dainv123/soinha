@@ -83,9 +83,11 @@ npm run build
 
 Dự án đã cấu hình sẵn `wrangler.toml` (`name = "soinha"`, `main = "worker.ts"`, `keep_vars = true`, `run_worker_first = ["/api/*"]`).
 
-### 1. Cấu hình `GEMINI_API_KEY` trên Cloudflare
-- Vào **Cloudflare Dashboard → Workers & Pages → `soinha` → Settings → Variables and Secrets**.
-- Thêm biến tên `GEMINI_API_KEY`, chọn loại **Secret** (không chọn Plaintext Variable) và dán key của bạn.
+### 1. Cấu hình biến môi trường trên Cloudflare
+Vào **Cloudflare Dashboard → Workers & Pages → `soinha` → Settings → Variables and Secrets**:
+- `GEMINI_API_KEY`: chọn loại **Secret** (không chọn Plaintext Variable) và dán Gemini API key.
+- `POSTHOG_KEY` *(tuỳ chọn, miễn phí 1M events/tháng)*: chọn loại **Variable** hoặc **Secret**, dán Project API Key (`phc_...`) lấy từ [PostHog](https://app.posthog.com) để theo dõi lượt truy cập, phễu tính năng và xem lại Session Replay.
+- `POSTHOG_HOST` *(tuỳ chọn)*: mặc định `https://us.i.posthog.com` (nếu chọn máy chủ châu Âu thì điền `https://eu.i.posthog.com`).
 
 ### 2. Triển khai tự động qua GitHub Actions
 Workflow `.github/workflows/deploy-cloudflare.yml` tự động chạy `lint` → `test` → `build` → `wrangler deploy` mỗi khi push lên nhánh `main`.

@@ -27,6 +27,21 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: "2mb" }));
 
+  app.get("/api/public-config", (_req, res) => {
+    const posthogKey = (
+      process.env.POSTHOG_KEY ||
+      process.env.VITE_POSTHOG_KEY ||
+      ""
+    ).trim();
+    const posthogHost = (
+      process.env.POSTHOG_HOST ||
+      process.env.VITE_POSTHOG_HOST ||
+      "https://us.i.posthog.com"
+    ).trim();
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.json({ posthogKey, posthogHost });
+  });
+
   app.post("/api/ai-consult", async (req, res) => {
     const validated = validateConsultRequest(req.body);
     if (!validated.ok) {

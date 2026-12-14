@@ -100,6 +100,10 @@ export function ResultPage({
   function handleSave() {
     onSaveHome();
     setSaved(true);
+    track("home_saved", {
+      city: answers.city || null,
+      houseType: answers.houseType || null,
+    });
     setToast("Đã lưu căn này vào danh sách trên máy");
   }
 
@@ -349,7 +353,10 @@ export function ResultPage({
               type="button"
               role="tab"
               aria-selected={active}
-              onClick={() => setActiveTab(id)}
+              onClick={() => {
+                setActiveTab(id);
+                track("result_tab_switch", { tab: id });
+              }}
               className={`min-h-[42px] px-2 sm:px-4 rounded-lg text-[13px] sm:text-sm font-medium transition-colors cursor-pointer whitespace-nowrap truncate ${
                 active
                   ? "bg-white text-[#0E4D45] font-semibold shadow-xs"
